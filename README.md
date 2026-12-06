@@ -1,2 +1,2 @@
 # horizon_CircleBattleStage
-ホライズン,に向けたアプリケーションのチーム開発用リポジトリ
+ホライズン、Circle Battle Stageに向けたアプリケーションのチーム開発用リポジトリ
