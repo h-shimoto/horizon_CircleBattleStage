@@ -1,51 +1,81 @@
 import { useState } from 'react'
+import { demoUsers } from './demoUsers'
+import { Icon } from './Icon'
+import { PostPage } from './pages/PostPage'
 import { CandidatesPage } from './pages/CandidatesPage'
 import { MatchesPage } from './pages/MatchesPage'
-import { PostPage } from './pages/PostPage'
+import './pages.css'
 
 const pages = [
-  { id: 'post', title: '投稿', Component: PostPage },
-  { id: 'candidates', title: '候補', Component: CandidatesPage },
-  { id: 'matches', title: 'マッチ一覧', Component: MatchesPage },
-]
+  { id: 'post', label: '投稿', title: '今、何をやってみたい？' },
+  { id: 'candidates', label: '候補', title: '興味が近い部員' },
+  { id: 'matches', label: 'マッチ', title: 'マッチした部員' },
+] as const
 
-const demoUsers = [
-  { id: 'demo-a', name: 'Aさん' },
-  { id: 'demo-b', name: 'Bさん' },
-]
+type Page = (typeof pages)[number]
+type Reply = 'like' | 'pass'
 
 export default function App() {
-  const [pageIndex, setPageIndex] = useState(0)
+  const [page, setPage] = useState<Page>(pages[0])
+  const [users, setUsers] = useState(demoUsers)
   const [userId, setUserId] = useState(demoUsers[0].id)
-  const page = pages[pageIndex]
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [replies, setReplies] = useState<Record<string, Record<string, Reply>>>({})
+  const others = users.filter(user => user.id !== userId)
+  const candidates = others.filter(user => !replies[userId]?.[user.id])
+  const matches = others.filter(user =>
+    replies[userId]?.[user.id] === 'like' && replies[user.id]?.[userId] === 'like'
+  )
+
+  function post(text: string) {
+    setUsers(previous => previous.map(user =>
+      user.id === userId ? { ...user, post: text, postedAt: 'たった今の投稿' } : user
+    ))
+    setDrafts(previous => ({ ...previous, [userId]: '' }))
+    setPage(pages[1])
+  }
+
+  function reply(to: string, value: Reply) {
+    setReplies(previous => ({
+      ...previous,
+      [userId]: { ...previous[userId], [to]: value },
+    }))
+  }
 
   return (
-    <div className="layout">
-      <aside>
-        <p className="brand">Horizon Hub</p>
-        <nav aria-label="画面メニュー">
-          {pages.map(({ id, title }, index) => (
-            <button key={id} type="button" aria-current={index === pageIndex ? 'page' : undefined}
-              onClick={() => setPageIndex(index)}>
-              {title}
+    <div className="app-layout">
+      <aside className="sidebar">
+        <div className="brand"><Icon name="laptop" /><span>Horizon Hub</span></div>
+        <nav className="page-menu" aria-label="画面メニュー">
+          {pages.map(item => (
+            <button key={item.id} type="button" aria-current={item.id === page.id ? 'page' : undefined}
+              onClick={() => setPage(item)}>
+              <Icon name={item.id} />{item.label}
             </button>
           ))}
         </nav>
       </aside>
-      <main>
-        <header>
-          <h1>{page.title}</h1>
-          <label>
-            操作するユーザー
-            <select value={userId} onChange={(event) => setUserId(event.target.value)}>
-              {demoUsers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      <div className="workspace">
+        <header className="topbar">
+          <label className="user-switch">
+            <span className="sr-only">操作する仮ユーザー</span>
+            <select value={userId} onChange={event => setUserId(event.target.value)}>
+              {users.map(user => <option key={user.id} value={user.id}>{user.name}</option>)}
             </select>
+            <Icon name="down" />
           </label>
         </header>
-        <section className="panel" aria-label={page.title}>
-          <page.Component />
-        </section>
-      </main>
+        <main className="page-content" key={userId}>
+          <h1>{page.title}</h1>
+          {page.id === 'post' && (
+            <PostPage draft={drafts[userId] ?? ''}
+              onDraftChange={text => setDrafts(previous => ({ ...previous, [userId]: text }))}
+              onPost={post} />
+          )}
+          {page.id === 'candidates' && <CandidatesPage candidates={candidates} onReply={reply} />}
+          {page.id === 'matches' && <MatchesPage matches={matches} />}
+        </main>
+      </div>
     </div>
   )
 }
