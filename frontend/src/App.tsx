@@ -30,7 +30,7 @@ export default function App() {
 
   function post(text: string) {
     setUsers(previous => previous.map(user =>
-      user.id === userId ? { ...user, post: text, postedAt: 'たった今の投稿', tags: [] } : user
+      user.id === userId ? { ...user, post: text, postedAt: 'たった今の投稿' } : user
     ))
     setDrafts(previous => ({ ...previous, [userId]: '' }))
     setPage(pages[1])
@@ -74,7 +74,7 @@ export default function App() {
               onPost={post} />
           )}
           {page.id === 'candidates' && (
-            <CandidatesPage candidates={candidates} currentTags={currentUser?.tags ?? []} onReply={reply} />
+            <CandidatesPage candidates={candidates} currentPost={currentUser?.post ?? ''} onReply={reply} />
           )}
           {page.id === 'matches' && <MatchesPage matches={matches} />}
         </main>

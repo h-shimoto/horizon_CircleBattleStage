@@ -4,7 +4,7 @@ React・TypeScript・Viteで作るチーム開発用のひな形です。
 
 ## 起動
 
-Node.js 24を使います。
+Node.js 24を使います。候補カードの共通タグを表示するには、先に [バックエンド](../backend/README.md) をポート8000で起動してください。
 
 ```sh
 npm ci
