@@ -3,8 +3,8 @@
 from demo_data import MEMBERS, NEW_POST, PAST_POSTS
 from matching_logic import analyze_post, find_candidates, load_model
 
-# 試走専用の値。本番の基準値は、デモ投稿を増やしてから決める。
-DEMO_THRESHOLD = 0.85
+# 事前に判定した12組で取りこぼしがなく、余分な候補が減ったデモ用の暫定値。
+DEMO_THRESHOLD = 0.86
 
 
 if __name__ == "__main__":
