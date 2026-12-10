@@ -1,0 +1,16 @@
+# 開発者ごとに作る仮想環境と、Pythonが生成するキャッシュ
+.venv/
+.venv-*/
+__pycache__/
+*.pyc
+
+# デモの書き出し結果
+demo_snapshot.json
+
+# ローカルの環境変数とFirebaseのサービスアカウント鍵
+.env
+.env.*
+!.env.example
+*-firebase-adminsdk-*.json
+firebase-adminsdk-*.json
+serviceAccountKey.json
