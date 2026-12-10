@@ -4,13 +4,7 @@ React・TypeScript・Viteで作るチーム開発用のひな形です。
 
 ## 起動
 
-Node.js 24を使います。共通タグを表示するには、[バックエンドの準備手順](../backend/README.md)に沿って仮想環境と依存関係を用意し、`backend` ディレクトリで以下を実行してください。
-
-```sh
-uvicorn candidate_tags_app:app --reload
-```
-
-続いて、別のターミナルで `frontend` ディレクトリを開きます。
+Node.js 24を使います。
 
 ```sh
 npm ci

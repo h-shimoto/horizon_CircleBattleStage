@@ -20,7 +20,7 @@ export const demoUsers: DemoUser[] = [
     id: 'demo-b',
     name: 'あおい',
     grade: '2回生',
-    post: '部室の空き枠を確認して、予約できるアプリを作ってみたい',
+    post: '空き時間を確認して、利用枠を取れるアプリを作ってみたい',
     postedAt: '2か月前の投稿',
     discord: 'aoi_demo',
   },
