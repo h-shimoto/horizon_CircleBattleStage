@@ -1,0 +1,58 @@
+"""モデルをダウンロードせず、既知のベクトルで候補抽出の約束を確認する。"""
+
+import unittest
+from unittest.mock import Mock
+
+import numpy as np
+
+from matching_logic import analyze_post, cosine_similarity, extract_tags, find_candidates
+
+
+class MatchingTests(unittest.TestCase):
+    def test_post_analysis(self):
+        # モデルに渡した文字列と、保存用に返したタグ・ベクトルを確認する。
+        model = Mock()
+        model.encode.return_value = np.ones(384)
+        text = "PYTHONとパイソンでDiscordの通知ボットを作る"
+        result = analyze_post(model, text)
+        model.encode.assert_called_once_with(f"query: {text}", convert_to_numpy=True)
+        self.assertEqual(result["tags"], ["python", "Discord", "Bot開発"])
+        self.assertEqual(result["vector"], [1.0] * 384)
+        self.assertEqual(extract_tags("散歩したい"), [])
+
+    def test_best_post_per_other_member(self):
+        # 同じ部員の2投稿、自分の投稿、基準ぴったり・基準未満の投稿を混ぜる。
+        new_post = {"user_id": "me", "vector": [1, 0], "tags": ["python", "Discord"]}
+        past_posts = [
+            {"user_id": "me", "post_id": "own", "vector": [1, 0], "tags": []},
+            {"user_id": "b", "post_id": "older", "vector": [4, 3], "tags": ["python"]},
+            {"user_id": "c", "post_id": "boundary", "vector": [3, 4], "tags": []},
+            {"user_id": "b", "post_id": "closest", "vector": [1, 0], "tags": ["Discord"]},
+            {"user_id": "d", "post_id": "unrelated", "vector": [0, 1], "tags": ["python"]},
+        ]
+        expected = [
+            {"user_id": "b", "post_id": "closest", "similarity": 1.0, "common_tags": ["Discord"]},
+            {"user_id": "c", "post_id": "boundary", "similarity": 0.6, "common_tags": []},
+        ]
+        self.assertEqual(find_candidates(new_post, past_posts, 0.6), expected)
+        self.assertEqual(find_candidates(new_post, list(reversed(past_posts)), 0.6), expected)
+
+    def test_six_eligible_members_reach_pair_check(self):
+        # 1人が既存ペアでも残り5人を保存できるよう、照合前の6人全員を返す。
+        new_post = {"user_id": "me", "vector": [1, 0], "tags": []}
+        posts = [
+            {"user_id": f"user_{i}", "post_id": f"post_{i}", "vector": [1, 0], "tags": []}
+            for i in range(6)
+        ]
+        self.assertEqual(len(find_candidates(new_post, posts, 1.0)), 6)
+        self.assertEqual(find_candidates(new_post, [], 1.0), [])
+
+    def test_invalid_saved_vectors(self):
+        # 壊れた保存データを候補に混ぜず、どの入力がおかしいかを検出する。
+        for invalid in ([0, 0], [1], [[1, 0]], [float("nan"), 0]):
+            with self.subTest(vector=invalid), self.assertRaises(ValueError):
+                cosine_similarity([1, 0], invalid)
+
+
+if __name__ == "__main__":
+    unittest.main()
