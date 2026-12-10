@@ -1,8 +1,5 @@
-from matching_logic import extract_tags
+from matching_logic import embed_text, load_model
 
-print(extract_tags("PythonでDiscordボットを作りたい"))
-print(extract_tags("Discordで通知を送りたい"))
-print(extract_tags("部室の予約をスマホでしたい"))
 NEW_POST = {
     "user_id": "user_a",
     "text": "PythonでDiscordの通知ボットを作りたい。",
@@ -28,3 +25,8 @@ PAST_POSTS = [
         "posted_at": "2026-11-20",
     },
 ]
+
+if __name__ == "__main__":
+    model = load_model()
+    vector = embed_text(model, NEW_POST["text"])
+    print("ベクトルの次元:", len(vector))
