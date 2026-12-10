@@ -21,6 +21,7 @@ export default function App() {
   const [userId, setUserId] = useState(demoUsers[0].id)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [replies, setReplies] = useState<Record<string, Record<string, Reply>>>({})
+  const currentUser = users.find(user => user.id === userId)
   const others = users.filter(user => user.id !== userId)
   const candidates = others.filter(user => !replies[userId]?.[user.id])
   const matches = others.filter(user =>
@@ -29,7 +30,7 @@ export default function App() {
 
   function post(text: string) {
     setUsers(previous => previous.map(user =>
-      user.id === userId ? { ...user, post: text, postedAt: 'たった今の投稿' } : user
+      user.id === userId ? { ...user, post: text, postedAt: 'たった今の投稿', tags: [] } : user
     ))
     setDrafts(previous => ({ ...previous, [userId]: '' }))
     setPage(pages[1])
@@ -72,7 +73,9 @@ export default function App() {
               onDraftChange={text => setDrafts(previous => ({ ...previous, [userId]: text }))}
               onPost={post} />
           )}
-          {page.id === 'candidates' && <CandidatesPage candidates={candidates} onReply={reply} />}
+          {page.id === 'candidates' && (
+            <CandidatesPage candidates={candidates} currentTags={currentUser?.tags ?? []} onReply={reply} />
+          )}
           {page.id === 'matches' && <MatchesPage matches={matches} />}
         </main>
       </div>
