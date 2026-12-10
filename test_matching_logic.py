@@ -16,9 +16,27 @@ class MatchingTests(unittest.TestCase):
         text = "PYTHONとパイソンでDiscordの通知ボットを作る"
         result = analyze_post(model, text)
         model.encode.assert_called_once_with(f"query: {text}", convert_to_numpy=True)
-        self.assertEqual(result["tags"], ["python", "Discord", "Bot開発"])
+        self.assertEqual(result["tags"], ["python", "Discord", "Bot開発", "自動化"])
         self.assertEqual(result["vector"], [1.0] * 384)
         self.assertEqual(extract_tags("散歩したい"), [])
+
+    def test_demo_tags(self):
+        # 同じテーマの言い換え、表記ゆれ、混同しやすい別テーマを確認する。
+        examples = [
+            ("部室の机をBlenderで3Dモデリングしたい", ["3D制作"]),
+            ("部屋の空き枠を選ぶ", ["部室予約"]),
+            ("映画の予約をしたあと部活に行く", []),
+            ("部室でギターの練習", ["ギター"]),
+            ("React.jsとFLETでUIを設計", ["UI設計", "React", "Flet"]),
+            ("build a leaflet about a chemical reaction", []),
+            ("Kaggleのデータを集計して可視化", ["データ分析"]),
+            ("レシートから自動で帳簿に転記", ["自動化", "会計"]),
+            ("効果音を録音して音声編集", ["音声制作"]),
+            ("貸し出し管理用に返却を記録", ["貸出管理"]),
+        ]
+        for text, expected in examples:
+            with self.subTest(text=text):
+                self.assertEqual(extract_tags(text), expected)
 
     def test_best_post_per_other_member(self):
         # 同じ部員の2投稿、自分の投稿、基準ぴったり・基準未満の投稿を混ぜる。

@@ -3,8 +3,8 @@
 from demo_data import MEMBERS, NEW_POST, PAST_POSTS
 from matching_logic import analyze_post, find_candidates, load_model
 
-# 事前に判定した12組で取りこぼしがなく、余分な候補が減ったデモ用の暫定値。
-DEMO_THRESHOLD = 0.86
+# 5投稿の期待候補8人を保ち、0.86より余分な候補が減ったデモ用の暫定値。
+DEMO_THRESHOLD = 0.87
 
 
 if __name__ == "__main__":

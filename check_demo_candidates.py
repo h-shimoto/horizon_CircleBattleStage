@@ -34,6 +34,8 @@ if __name__ == "__main__":
         print(f"\n投稿: {text}")
         for candidate in candidates:
             member = MEMBERS[candidate["user_id"]]["name"]
-            print(f"  {member} {candidate['post_id']} {candidate['similarity']:.4f}")
+            # 実際に採用された過去投稿と新規投稿の両方に付いたタグを表示する。
+            print(f"  {member} {candidate['post_id']} {candidate['similarity']:.4f}"
+                  f" / 共通タグ {candidate['common_tags']}")
         print("取りこぼし:", sorted(expected - actual))
         print("余分な候補:", sorted(actual - expected))
