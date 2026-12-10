@@ -15,4 +15,4 @@ demo_snapshot.json
 firebase-adminsdk-*.json
 serviceAccountKey.json
 # backendで使われていた綴りの鍵ファイルも除外する
-serviceAccountKye.json
+serviceAccountKey.json
