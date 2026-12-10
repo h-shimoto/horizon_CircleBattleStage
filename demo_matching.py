@@ -1,6 +1,9 @@
 """架空の投稿を使い、タグ付けから候補抽出までをローカルで確認する。"""
 
-from demo_data import MEMBERS, NEW_POST, PAST_POSTS
+import argparse
+from pathlib import Path
+
+from demo_snapshot import load_snapshot, prepare_snapshot, save_snapshot
 from matching_logic import analyze_post, find_candidates, load_model
 
 # 5投稿の期待候補8人を保ち、0.86より余分な候補が減ったデモ用の暫定値。
@@ -8,12 +11,30 @@ DEMO_THRESHOLD = 0.87
 
 
 if __name__ == "__main__":
-    # デモ開始時に一度だけモデルを読み、過去投稿の分析結果を先に準備する。
-    model = load_model()
-    past_posts = [
-        {**post, **analyze_post(model, post["text"])} for post in PAST_POSTS
-    ]
-    new_post = {**NEW_POST, **analyze_post(model, NEW_POST["text"])}
+    parser = argparse.ArgumentParser(description=__doc__)
+    files = parser.add_mutually_exclusive_group()
+    files.add_argument("--export", type=Path, metavar="FILE", help="分析済みデータをJSONに保存")
+    files.add_argument("--load", type=Path, metavar="FILE", help="JSONの保存済みデータでデモを再生")
+    parser.add_argument("--text", help="再生時にソラの新しい本文を1件だけ分析して比較")
+    args = parser.parse_args()
+    if args.text is not None and (args.load is None or not args.text.strip()):
+        parser.error("--text は --load と一緒に、空白以外の本文を指定してください")
+
+    # 通常のデモはモデルを一度読み込み、再生時はファイルから部員と分析結果を復元する。
+    if args.load:
+        data = load_snapshot(args.load)
+    else:
+        data = prepare_snapshot(load_model())
+        if args.export:
+            save_snapshot(args.export, data)
+
+    new_post = data["new_post"]
+    past_posts = data["past_posts"]
+    if args.text is not None:
+        # 別の本文で試すときも、過去投稿のベクトルは保存したものを使う。
+        past_posts = [*past_posts, new_post]
+        new_post = {"user_id": new_post["user_id"], "text": args.text,
+                    **analyze_post(load_model(), args.text)}
     candidates = find_candidates(new_post, past_posts, threshold=DEMO_THRESHOLD)
 
     # 本文とタグを見比べて、どの投稿がその部員の代表に選ばれたかを確認する。
@@ -25,6 +46,6 @@ if __name__ == "__main__":
     for candidate in candidates:
         post = posts_by_id[candidate["post_id"]]
         # 候補の部員IDから、デモ用の表示名と学年を取得する。
-        member = MEMBERS[candidate["user_id"]]
+        member = data["members"][candidate["user_id"]]
         print(f"{member['name']}（{member['year']}年） / {post['user_id']} / {post['post_id']} / {post['posted_at']}: {post['text']}")
         print(f"  類似度 {candidate['similarity']:.3f} / 共通タグ {candidate['common_tags']}")
