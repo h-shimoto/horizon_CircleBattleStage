@@ -1,13 +1,13 @@
-export interface DemoUser {
+export interface Member {
   id: string
   name: string
   grade: string
-  post: string
-  postedAt: string
-  discord: string
+  post?: string
+  postedAt?: string
+  discord?: string
 }
 
-export const demoUsers: DemoUser[] = [
+export const demoUsers: Member[] = [
   {
     id: 'demo-a',
     name: 'りく',
