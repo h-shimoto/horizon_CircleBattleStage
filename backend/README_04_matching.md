@@ -19,7 +19,19 @@ python -B demo_matching.py
 | ラン | `post_42` | 0.938 | Discord、Bot開発 |
 | トワ | `post_78` | 0.873 | 自動化 |
 
-## デモデータの保存と再生
+## ③に渡す初期データを作る
+
+[seed_data.json](seed_data.json) に初期データを同梱しています。③はそのまま取り込みに使えます。④がデモの原稿や分析処理を更新したときは、仮想環境を有効にし、`backend` フォルダーで再生成します。
+
+```sh
+python -B demo_matching.py --export-seed seed_data.json
+```
+
+書き出しに成功すると `backend/seed_data.json` が置き換わり、保存先の絶対パスがターミナルに表示されます。
+
+③に渡すのはこの1ファイルです。部員16人の `users` と、タグ・ベクトル付き過去投稿17件の `posts` が入ります。新規投稿例は実演時に使います。Firestoreでの投稿IDの発行と候補の作成は③が担当します。
+
+## ローカルデモの保存と再生
 
 引き続き `backend` で実行します。架空の部員16人、過去投稿17件、新規投稿例1件を使います。最初のコマンドで各投稿のID・投稿者ID・本文・日付・タグ・384次元のベクトルをUTF-8のJSONに保存します。2行目は保存済みの値だけで同じ候補を再現し、3行目は同じ投稿者の新しい本文だけをモデルで分析します。
 
@@ -35,7 +47,7 @@ python -B demo_matching.py --load demo_snapshot.json --text "空いた部室を�
 
 - `analyze_and_match(new_user_id, new_text, other_posts)` は新規投稿の `tags`、384要素の `vector`、候補一覧 `candidates` を返します。`--text` でもこの関数を使います。
 - 内部で `analyze_post` が新しい本文だけを分析します。`find_candidates` が本人の投稿を除き、相手ごとに最も似た過去投稿を1件選びます。共通タグが空でも基準値以上なら候補です。
-- ④は基準を満たす全員を類似度順に渡し、③が既存ペアを除いて新規最大5人を数えます。返却例とデモ投入用の `prepare_seed_data` の使い方は[③・④の受け渡し](ai_backend_handoff.md)を参照してください。
+- ④は基準を満たす全員を類似度順に渡し、③が既存ペアを除いて新規最大5人を数えます。返却例と `seed_data.json` の読み込み方は[③・④の受け渡し](ai_backend_handoff.md)を参照してください。
 
 ## 辞書の変更と検証
 

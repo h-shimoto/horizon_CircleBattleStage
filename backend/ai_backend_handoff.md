@@ -6,7 +6,7 @@
 
 | ③の担当ファイル | お願いしたい変更 | 理由 |
 | --- | --- | --- |
-| `backend/main.py` | FastAPIの `lifespan` で、リクエスト受付前に `matching_logic.load_model()` を呼ぶ | 初回投稿時のモデル読み込み待ちを避け、ワーカーごとに一度だけ準備するため |
+| `backend/main.py` | 投稿APIの仮関数を `from matching_logic import analyze_and_match, load_model` に切り替え、FastAPIの `lifespan` で受付前に `load_model()` を呼ぶ | ④の分析結果を取得し、ワーカーごとに一度だけモデルを準備するため |
 | `backend/README.md` | 起動時の読み込みを導入したら、初回のモデル取得にはネット接続が必要なことと、[④の動作確認手順](README_04_matching.md)へのリンクを追記する | APIの初回起動に時間がかかる理由と確認先を共有するため |
 
 ## 投稿時の呼び出し
@@ -56,7 +56,7 @@ print(result["candidates"])
 
 - `posts` の項目は `user_id`、`text`、`tags`、`vector`、`created_at` です。新規投稿も自動IDを使い、候補の `post_id` と合わせて両方の本文を参照します。
 - `candidates` のドキュメントIDは2人のユーザーIDを並べ替えて連結し、どちらから投稿しても同じペアを参照します。
-- `likes` は方向別に `自分のID_相手のID` を使います。③が両方向の回答状態を確認します。
+- `likes` は方向別に `自分のID_相手のID` を使います。③が両方向を確認し、「話してみたい」「今回はパス」のどちらも回答済みとして扱います。
 
 ④は基準値以上の全員を渡し、③は1投稿につき新しく作るペアだけを最大5人まで数えます。
 
@@ -68,25 +68,27 @@ print(result["candidates"])
 
 ④のテスト `test_six_eligible_members_reach_pair_check` は6人全員が順番に返るところまで確認します。③との接続時は、1位が回答済みの既存ペア、2〜6位が新規の例で、既存の投稿・回答が保たれ、新しいペアが5件増えることを確認します。
 
-## ダミーデータの準備
+## ③が受け取る初期データ
 
-次の例はメモリ上で投入用のデータを作ります。Firestoreへの書き込みは③との調整後に行います。
+④が生成した [backend/seed_data.json](seed_data.json) を使います。③がFirestoreへの書き込み、候補作成、初期状態へのリセットを担当します。データを更新する際は④の[初期データの出力手順](README_04_matching.md#③に渡す初期データを作る)を参照してください。
+
+| JSONのキー | 形 | Firestoreでの扱い |
+| --- | --- | --- |
+| `users` | `u01`〜`u16` をキーに持つ辞書。各部員は `name`、整数の `grade`、架空のDiscordユーザー名 `contact` を持つ | キーをそのまま部員のドキュメントIDに使う |
+| `posts` | 過去投稿17件の配列。各投稿は `user_id`、`text`、`tags`、384要素の `vector`、`created_at` を持つ | 投稿IDを自動発行し、保存後のIDを使って③が候補を作る |
+
+`created_at` は時差付きのISO 8601文字列です。日付だけの原稿に日本時間の正午を補い、例えば `2026-10-05T12:00:00+09:00` としています。③の取り込み処理では、Firestoreへの保存前にタイムゾーン付きの日時型に戻します。
 
 ```python
-from demo_snapshot import prepare_seed_data
-from matching_logic import load_model
+import json
+from datetime import datetime
+from pathlib import Path
 
-# usersはドキュメントIDをキーとする辞書。postsは自動IDで登録する文書のリスト。
-data = prepare_seed_data(load_model())
+# backendフォルダーを作業ディレクトリにして、同梱のJSONを読み込む。
+data = json.loads(Path("seed_data.json").read_text(encoding="utf-8"))
+for post in data["posts"]:
+    post["created_at"] = datetime.fromisoformat(post["created_at"])
 print(len(data["users"]), len(data["posts"]))  # 16 17
 ```
 
-- `users` は `u01`〜`u16` の16人です。各文書は `name`、整数の `grade`、架空のDiscordユーザー名 `contact` を持ちます。
-- `posts` は過去投稿17件です。各投稿を通常と同じ関数で分析し、`created_at` には元の日付の日本時間正午を補ったタイムゾーン付き `datetime` を渡します。ローカルの `post_42` 等は検証用です。
-- ソラの新規投稿例1件は実演用に分けています。ローカルの `demo_snapshot.json` にはこの1件と検証用IDも含まれます。
-
-## 投入前に③と確認すること
-
-1. 書き込み担当と投入先を決め、③の `test_` データの片付けが済んだことを確認する。
-2. 初期投入を部員と過去投稿だけにするか、③の保存処理で候補ペアも作成するか決める。
-3. 「今回はパス」も `likes` に記録され、回答済みとして判定できるか確認する。
+③の `test_` データを片付けた後、初期データを投入します。ソラの新規投稿例は実演用に分けています。ローカル再生用の `demo_snapshot.json` にはこの1件と検証用IDも入ります。

@@ -26,6 +26,25 @@ def prepare_seed_data(model) -> dict:
     return {"users": users, "posts": posts}
 
 
+def export_seed_data(path: Path, model) -> None:
+    """③の初期投入用に、部員と過去投稿だけをUTF-8のJSONに書き出す。"""
+    data = prepare_seed_data(model)
+    for index, post in enumerate(data["posts"], start=1):
+        # Firestoreの自動IDがまだないので、問題のある投稿は配列内の順番で示す。
+        label = f"過去投稿{index}件目"
+        if post["user_id"] not in data["users"]:
+            raise ValueError(f"{label}: 投稿者が存在しません")
+        _validate_analysis(post, label)
+
+        # JSONには日時型がないため、③が復元できるよう時差を含めて文字列にする。
+        created_at = post["created_at"]
+        if created_at.utcoffset() is None:
+            raise ValueError(f"{label}: created_atにはタイムゾーンが必要です")
+        post["created_at"] = created_at.isoformat()
+
+    _write_json(path, data)
+
+
 def prepare_snapshot(model) -> dict:
     """新規・過去の両方を通常の分析処理に通し、デモでの役割を区別して保存する。"""
     return {
@@ -68,20 +87,30 @@ def validate_snapshot(data: dict) -> None:
             raise ValueError(f"{post_id}: 投稿IDが重複しているか、投稿者が存在しません")
         seen_ids.add(post_id)
 
-        # すべての投稿を検証する。普段は自己投稿として比較から外れるデータも対象にする。
-        tags = post.get("tags")
-        if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
-            raise ValueError(f"{post_id}: tagsには文字列の配列が必要です")
-        vector = post.get("vector")
-        if (not isinstance(vector, list) or len(vector) != 384
-                or not all(type(x) in (int, float) and math.isfinite(x) for x in vector)
-                or not any(vector)):
-            raise ValueError(f"{post_id}: vectorには384次元の有限な非ゼロベクトルが必要です")
+        # 普段は自己投稿として比較から外れる投稿も検証する。
+        _validate_analysis(post, post_id)
+
+
+def _validate_analysis(post: dict, label: str) -> None:
+    """③への受け渡しとローカル再生で、同じ条件でタグとベクトルを確認する。"""
+    tags = post.get("tags")
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        raise ValueError(f"{label}: tagsには文字列の配列が必要です")
+    vector = post.get("vector")
+    if (not isinstance(vector, list) or len(vector) != 384
+            or not all(type(x) in (int, float) and math.isfinite(x) for x in vector)
+            or not any(vector)):
+        raise ValueError(f"{label}: vectorには384次元の有限な非ゼロベクトルが必要です")
 
 
 def save_snapshot(path: Path, data: dict) -> None:
-    """書き込みが完了した一時ファイルで保存先を置き換える。"""
+    """新規投稿を含むローカル再生用のデータを検証してから保存する。"""
     validate_snapshot(data)
+    _write_json(path, data)
+
+
+def _write_json(path: Path, data: dict) -> None:
+    """書き込みが完了した一時ファイルで保存先を置き換える。"""
     with TemporaryDirectory(dir=path.parent) as temp_dir:
         temp_path = Path(temp_dir) / "snapshot.json"
         with temp_path.open("w", encoding="utf-8") as stream:
