@@ -1,19 +1,18 @@
 """基準値の選定に使わなかった投稿を、既存のデモ部員に照らして確認する。"""
 
-from demo_data import MEMBERS, PAST_POSTS
-from demo_matching import DEMO_THRESHOLD
-from matching_logic import analyze_post, find_candidates, load_model
+from demo_data import MEMBERS, NEW_POST, PAST_POSTS
+from matching_logic import analyze_and_match, analyze_post, load_model
 
 
 # ソラが次の投稿をしたと仮定する。期待する相手は投稿の目的を読んで先に決めた。
 # 順に、部室予約、立体制作、会計入力、既存データに仲間がいないテーマを試す。
 CASES = [
     ("部の部屋を使う人が重ならないよう、スマホから空き時間を予約できるようにしたい。",
-     {"user_e", "user_f"}),
+     {"u05", "u06"}),
     ("展示用にいつもの部屋を3Dで再現したいです。机の形をBlenderで作れる方いませんか。",
-     {"user_b", "user_k"}),
+     {"u02", "u11"}),
     ("合宿の精算が毎回大変。買い出しの領収書を撮ったら自動で支出一覧に載せたい。",
-     {"user_m", "user_n"}),
+     {"u13", "u14"}),
     ("草木染めに興味があります。玉ねぎの皮を煮出して布を染める実験をしませんか。",
      set()),
 ]
@@ -26,8 +25,8 @@ if __name__ == "__main__":
         {**post, **analyze_post(model, post["text"])} for post in PAST_POSTS
     ]
     for text, expected in CASES:
-        new_post = {"user_id": "user_a", **analyze_post(model, text)}
-        candidates = find_candidates(new_post, past_posts, DEMO_THRESHOLD)
+        # ③が利用する関数で、ソラの投稿に対する候補を確認する。
+        candidates = analyze_and_match(NEW_POST["user_id"], text, past_posts)["candidates"]
         actual = {candidate["user_id"] for candidate in candidates}
 
         # 候補の順位と採用投稿を見たうえで、期待との差を部員単位で確認する。

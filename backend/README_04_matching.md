@@ -29,13 +29,13 @@ python -B demo_matching.py --load demo_snapshot.json
 python -B demo_matching.py --load demo_snapshot.json --text "空いた部室をスマホから予約したい"
 ```
 
-`--export` は指定したファイルを置き換えます。`demo_snapshot.json` はローカルの検証用で、Gitの除外対象です。Firestoreの項目名と投入先は③との接続時に確認します。
+`--export` は指定したファイルを置き換えます。`demo_snapshot.json` はローカルの検証用で、Gitの除外対象です。以前の `year`・`posted_at` 形式のJSONもそのまま再生できます。新しい部員IDと連絡先で試すときは再度書き出してください。
 
 ## ③のバックエンドへ渡すもの
 
-- `analyze_post(model, text)` は新規投稿の `tags` と `vector` を返します。
-- `find_candidates(new_post, past_posts, threshold)` は本人の投稿を除き、相手ごとに最も似た過去投稿を1件選びます。候補は類似度の降順で、各候補に相手の `user_id`、採用投稿の `post_id`、`similarity`、その投稿との `common_tags` が入ります。共通タグが空でも基準値以上なら候補です。
-- ④は基準を満たす全員を③へ渡します。「既存ペアを除いて新規最大5人」は、③が既存ペアを照合する段階で数えます。データの受け渡し例は[③・④の受け渡し案](ai_backend_handoff.md)にあります。
+- `analyze_and_match(new_user_id, new_text, other_posts)` は新規投稿の `tags`、384要素の `vector`、候補一覧 `candidates` を返します。`--text` でもこの関数を使います。
+- 内部で `analyze_post` が新しい本文だけを分析します。`find_candidates` が本人の投稿を除き、相手ごとに最も似た過去投稿を1件選びます。共通タグが空でも基準値以上なら候補です。
+- ④は基準を満たす全員を類似度順に渡し、③が既存ペアを除いて新規最大5人を数えます。返却例とデモ投入用の `prepare_seed_data` の使い方は[③・④の受け渡し](ai_backend_handoff.md)を参照してください。
 
 ## 辞書の変更と検証
 
@@ -43,7 +43,7 @@ python -B demo_matching.py --load demo_snapshot.json --text "空いた部室を�
 | --- | --- |
 | タグ名・表記ゆれ | `TAG_KEYWORDS` — [matching_logic.py](matching_logic.py) |
 | デモ用の部員・投稿 | [demo_data.py](demo_data.py) |
-| デモの類似度の基準値 | `DEMO_THRESHOLD` — [demo_matching.py](demo_matching.py) |
+| デモと③の呼び出しで使う暫定基準値 | `DEMO_THRESHOLD` — [matching_logic.py](matching_logic.py) |
 
 次のコマンドは `backend` から実行します。
 
@@ -53,6 +53,11 @@ python -B evaluate_threshold.py
 python -B check_demo_candidates.py
 ```
 
-単体テストはモデルのダウンロードなしで、タグ付け、部員ごとの候補選択、JSONの保存・復元を確認します。リポジトリのルートから実行する場合は `python -B -m unittest discover -s backend -v` を使います。
+単体テストではモデルを模擬して、事前読み込みと初回分析時の読み込み、モデルの再利用、③への返却形式、タグ付け、候補選択、投入用データ、旧版を含むJSONの再生を確認します。リポジトリのルートから実行する場合は `python -B -m unittest discover -s backend -v` を使います。
 
 `evaluate_threshold.py` は人が判定した投稿の組で基準値を比較し、`check_demo_candidates.py` は部室予約など別の投稿で実際の相手と共通タグを表示します。デモ5例では `0.87` で期待した延べ8人を全員拾い、想定外の候補は延べ11人でした。`0.86` では想定外が延べ19人、`0.88` では期待した相手を延べ1人取りこぼしました。
+
+## ④の作業ルール
+
+- 編集対象は④の担当ファイルに限定します。マージで取り込んだファイルを含め、他の担当者のファイルや担当が不明なファイルを変更する場合は、事前に依頼者の許可を取ります。
+- 他の担当者に変更をお願いしたい場合は、対象ファイル、変更内容、理由を④の引き継ぎ文書と作業報告に明記します。

@@ -1,11 +1,59 @@
 """モデルをダウンロードせず、既知のベクトルで候補抽出の約束を確認する。"""
 
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 
-from matching_logic import analyze_post, cosine_similarity, extract_tags, find_candidates
+from matching_logic import (
+    analyze_and_match,
+    analyze_post,
+    cosine_similarity,
+    extract_tags,
+    find_candidates,
+    load_model,
+)
+
+
+class ApiMatchingTests(unittest.TestCase):
+    @patch("matching_logic._model", None)
+    @patch("matching_logic.SentenceTransformer")
+    def test_preloaded_model_is_reused(self, constructor):
+        # ③が起動時にモデルを準備した場合、投稿のたびに作り直さずに使い回す。
+        model = load_model()
+        constructor.assert_called_once_with("intfloat/multilingual-e5-small")
+        model.encode.return_value = np.ones(384)
+        analyze_and_match("u01", "散歩", [])
+        model.encode.assert_called_once_with("query: 散歩", convert_to_numpy=True)
+        constructor.assert_called_once()
+
+    @patch("matching_logic._model", None)
+    @patch("matching_logic.SentenceTransformer")
+    def test_first_call_and_api_handoff(self, constructor):
+        # ④単体でも初回にモデルを読み込み、新規投稿だけを分析する。
+        vector = [1.0] + [0.0] * 383
+        constructor.return_value.encode.return_value = np.array(vector)
+        posts = [
+            {"user_id": "u01", "post_id": "own", "tags": ["Discord"], "vector": vector},
+            {"user_id": "u02", "post_id": "other", "tags": ["Discord"], "vector": vector},
+        ]
+        result = analyze_and_match("u01", "Discordのボット", posts)
+        constructor.return_value.encode.assert_called_once_with(
+            "query: Discordのボット", convert_to_numpy=True
+        )
+        self.assertEqual(result, {
+            "tags": ["Discord", "Bot開発"],
+            "vector": vector,
+            "candidates": [{
+                "user_id": "u02", "post_id": "other",
+                "similarity": 1.0, "common_tags": ["Discord"],
+            }],
+        })
+        # 過去投稿がゼロでも、新規投稿の保存に必要な値は得られる。
+        self.assertEqual(analyze_and_match("u01", "散歩", []), {
+            "tags": [], "vector": vector, "candidates": [],
+        })
+        constructor.assert_called_once_with("intfloat/multilingual-e5-small")
 
 
 class MatchingTests(unittest.TestCase):
@@ -55,15 +103,17 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(find_candidates(new_post, past_posts, 0.6), expected)
         self.assertEqual(find_candidates(new_post, list(reversed(past_posts)), 0.6), expected)
 
-    def test_six_eligible_members_reach_pair_check(self):
+    @patch("matching_logic.load_model")
+    def test_six_eligible_members_reach_pair_check(self, load_model):
         # 1人が既存ペアでも残り5人を保存できるよう、照合前の6人全員を返す。
-        new_post = {"user_id": "me", "vector": [1, 0], "tags": []}
+        load_model.return_value.encode.return_value = np.array([1.0] + [0.0] * 383)
         posts = [
-            {"user_id": f"user_{i}", "post_id": f"post_{i}", "vector": [1, 0], "tags": []}
-            for i in range(6)
+            {"user_id": f"u{i:02d}", "post_id": f"post_{i}",
+             "vector": [1.0, i / 20] + [0.0] * 382, "tags": []}
+            for i in range(7, 1, -1)
         ]
-        self.assertEqual(len(find_candidates(new_post, posts, 1.0)), 6)
-        self.assertEqual(find_candidates(new_post, [], 1.0), [])
+        candidates = analyze_and_match("u01", "テスト", posts)["candidates"]
+        self.assertEqual([c["user_id"] for c in candidates], ["u02", "u03", "u04", "u05", "u06", "u07"])
 
     def test_invalid_saved_vectors(self):
         # 壊れた保存データを候補に混ぜず、どの入力がおかしいかを検出する。

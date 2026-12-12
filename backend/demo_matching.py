@@ -4,10 +4,7 @@ import argparse
 from pathlib import Path
 
 from demo_snapshot import load_snapshot, prepare_snapshot, save_snapshot
-from matching_logic import analyze_post, find_candidates, load_model
-
-# 5投稿の期待候補8人を保ち、0.86より余分な候補が減ったデモ用の暫定値。
-DEMO_THRESHOLD = 0.87
+from matching_logic import DEMO_THRESHOLD, analyze_and_match, find_candidates, load_model
 
 
 if __name__ == "__main__":
@@ -33,9 +30,12 @@ if __name__ == "__main__":
     if args.text is not None:
         # 別の本文で試すときも、過去投稿のベクトルは保存したものを使う。
         past_posts = [*past_posts, new_post]
-        new_post = {"user_id": new_post["user_id"], "text": args.text,
-                    **analyze_post(load_model(), args.text)}
-    candidates = find_candidates(new_post, past_posts, threshold=DEMO_THRESHOLD)
+        result = analyze_and_match(new_post["user_id"], args.text, past_posts)
+        new_post = {"text": args.text, **result}
+        candidates = result["candidates"]
+    else:
+        # 保存済みの投稿例を再生するときにはモデルを呼ばずに候補を計算する。
+        candidates = find_candidates(new_post, past_posts, threshold=DEMO_THRESHOLD)
 
     # 本文とタグを見比べて、どの投稿がその部員の代表に選ばれたかを確認する。
     print("新規投稿:", new_post["text"])
@@ -47,5 +47,8 @@ if __name__ == "__main__":
         post = posts_by_id[candidate["post_id"]]
         # 候補の部員IDから、デモ用の表示名と学年を取得する。
         member = data["members"][candidate["user_id"]]
-        print(f"{member['name']}（{member['year']}年） / {post['user_id']} / {post['post_id']} / {post['posted_at']}: {post['text']}")
+        # 旧版のJSONでは学年と投稿日時が year・posted_at で保存されている。
+        grade = member.get("grade", member.get("year"))
+        created_at = post.get("created_at", post.get("posted_at"))
+        print(f"{member['name']}（{grade}年） / {post['user_id']} / {post['post_id']} / {created_at}: {post['text']}")
         print(f"  類似度 {candidate['similarity']:.3f} / 共通タグ {candidate['common_tags']}")

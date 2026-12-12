@@ -2,11 +2,28 @@
 
 import json
 import math
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from demo_data import MEMBERS, NEW_POST, PAST_POSTS
 from matching_logic import analyze_post
+
+
+def prepare_seed_data(model) -> dict:
+    """③がFirestoreに渡せる部員と過去投稿をメモリ上に用意する。新規投稿例は実演用に残す。"""
+    posts = []
+    for post in PAST_POSTS:
+        # Firestoreで自動IDを発行するため、ローカルの投稿IDは保存項目から外す。
+        posts.append({
+            "user_id": post["user_id"],
+            "text": post["text"],
+            "created_at": datetime.fromisoformat(post["created_at"]),
+            **analyze_post(model, post["text"]),
+        })
+    # 呼び出し元が投入用データを加工しても、元のデモ部員を変更しない。
+    users = {user_id: member.copy() for user_id, member in MEMBERS.items()}
+    return {"users": users, "posts": posts}
 
 
 def prepare_snapshot(model) -> dict:
@@ -28,16 +45,24 @@ def validate_snapshot(data: dict) -> None:
 
     for user_id, member in members.items():
         if (not isinstance(user_id, str) or not user_id or not isinstance(member, dict)
-                or not isinstance(member.get("name"), str) or type(member.get("year")) is not int):
+                or not isinstance(member.get("name"), str)
+                or type(member.get("grade", member.get("year"))) is not int):
             raise ValueError("部員には文字列のID・表示名と整数の学年が必要です")
+        # 旧形式の year で保存された部員は、連絡先がなくても再生できる。
+        if "grade" in member and (not isinstance(member.get("contact"), str) or not member["contact"]):
+            raise ValueError("部員には架空のDiscordユーザー名が必要です")
 
     seen_ids = set()
     for post in [*data["past_posts"], data.get("new_post")]:
         if not isinstance(post, dict) or not all(
             isinstance(post.get(key), str) and post[key]
-            for key in ("post_id", "user_id", "text", "posted_at")
+            for key in ("post_id", "user_id", "text")
         ):
-            raise ValueError("投稿にはID・投稿者ID・本文・日付が必要です")
+            raise ValueError("投稿にはID・投稿者ID・本文が必要です")
+        # 以前に書き出したデモでは投稿日時のキーが posted_at だった。
+        created_at = post.get("created_at", post.get("posted_at"))
+        if not isinstance(created_at, str) or not created_at:
+            raise ValueError("投稿には投稿日時が必要です")
         post_id = post["post_id"]
         if post_id in seen_ids or post["user_id"] not in members:
             raise ValueError(f"{post_id}: 投稿IDが重複しているか、投稿者が存在しません")

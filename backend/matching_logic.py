@@ -1,9 +1,18 @@
 """投稿のタグ付け、ベクトル化、部員ごとの候補抽出を行う。"""
 
 import re
+from threading import Lock
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
+
+
+# デモ5例の期待候補を全員拾えた暫定値。③の呼び出しとローカル再生で共用する。
+DEMO_THRESHOLD = 0.87
+
+# 同一プロセスの初回呼び出しが重なっても、モデルは一度だけ作る。
+_model: SentenceTransformer | None = None
+_model_lock = Lock()
 
 
 # ローカルデモ用の辞書案。キーは候補カードに渡すタグ名、値は本文から拾う表記。
@@ -48,8 +57,12 @@ def extract_tags(text: str) -> list[str]:
 
 
 def load_model() -> SentenceTransformer:
-    """呼び出し元で起動時に一度読み込み、各投稿の分析に使い回す。"""
-    return SentenceTransformer("intfloat/multilingual-e5-small")
+    """事前準備または初回の分析でモデルを読み込み、以降は同じモデルを返す。"""
+    global _model
+    with _model_lock:
+        if _model is None:
+            _model = SentenceTransformer("intfloat/multilingual-e5-small")
+        return _model
 
 
 # 初期版の関数名を使う呼び出し元も同じモデルを取得できるようにする。
@@ -109,3 +122,13 @@ def find_candidates(new_post: dict, past_posts: list[dict], threshold: float) ->
 
     # 既存ペアの情報がない段階では、新規5人の上限をここでかけない。
     return sorted(best_by_user.values(), key=lambda candidate: candidate["similarity"], reverse=True)
+
+
+def analyze_and_match(new_user_id: str, new_text: str, other_posts: list[dict]) -> dict:
+    """③から新規投稿と保存済みの過去投稿を受け取り、分析結果と候補をまとめて返す。"""
+    # 本文をモデルに渡すのは新規投稿だけ。過去投稿のタグとベクトルは再利用する。
+    analysis = analyze_post(load_model(), new_text)
+    new_post = {"user_id": new_user_id, **analysis}
+    # デモ等で本人の投稿が混ざっても、find_candidates が比較前に除外する。
+    candidates = find_candidates(new_post, other_posts, threshold=DEMO_THRESHOLD)
+    return {**analysis, "candidates": candidates}
