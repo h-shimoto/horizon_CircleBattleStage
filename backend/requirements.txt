@@ -1,0 +1,8 @@
+# ④の投稿ベクトル計算と文章モデルの読み込みに使う。
+numpy==2.5.5
+sentence-transformers==6.3.0
+
+# ③のAPIサーバーとFirestore接続に使う。
+fastapi==0.166.0
+uvicorn[standard]==0.56.0
+firebase-admin==7.8.0

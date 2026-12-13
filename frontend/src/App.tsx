@@ -1,0 +1,190 @@
+import { useEffect, useState } from 'react'
+import { demoUsers, type Member } from './demoUsers'
+import { Icon } from './Icon'
+import { PostPage } from './pages/PostPage'
+import { CandidatesPage } from './pages/CandidatesPage'
+import { MatchesPage } from './pages/MatchesPage'
+import './pages.css'
+
+const pages = [
+  { id: 'post', label: '投稿', title: '今、何をやってみたい？' },
+  { id: 'candidates', label: '候補', title: '興味が近い部員' },
+  { id: 'matches', label: 'マッチ', title: 'マッチした部員' },
+] as const
+
+type Page = (typeof pages)[number]
+type Reply = 'like' | 'pass'
+
+const apiUrl = 'http://127.0.0.1:8000'
+
+async function fetchUsers(signal: AbortSignal): Promise<Member[]> {
+  const response = await fetch(apiUrl + '/users', { signal })
+  if (!response.ok) throw new Error('GET /users failed')
+  const data: unknown = await response.json()
+  if (!Array.isArray(data)) throw new Error('Expected a user list')
+
+  return data.map(user => {
+    if (!user || typeof user.id !== 'string' || !user.id ||
+        typeof user.name !== 'string' || !Number.isInteger(user.grade)) {
+      throw new Error('Invalid user data')
+    }
+    return { id: user.id, name: user.name, grade: user.grade + '回生' }
+  })
+}
+
+async function savePost(userId: string, text: string): Promise<string | null> {
+  try {
+    const response = await fetch(apiUrl + '/posts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: userId, text }),
+      signal: AbortSignal.timeout(15000),
+    })
+    if (response.status === 404) return '投稿者が見つかりません。選択したユーザーを確認してください。'
+    if (response.status === 422) return '投稿内容を確認してください。本文の入力が必要です。'
+    if (response.status !== 201) return '投稿に失敗しました。下書きは残っています。'
+
+    const result = await response.json()
+    if (typeof result?.post_id === 'string' && result.post_id.trim()) return null
+  } catch {
+    // 通信が途中で切れた場合も、サーバーでは保存済みの可能性がある。
+  }
+  return '保存結果を確認できませんでした。重複を避けるため、再送前に保存状況を確認してください。'
+}
+
+export default function App() {
+  const [users, setUsers] = useState<Member[]>([])
+  const [status, setStatus] = useState<'loading' | 'empty' | 'error' | 'ready' | 'demo'>('loading')
+
+  useEffect(() => {
+    if (status !== 'loading') return
+    const controller = new AbortController()
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
+    fetchUsers(signal).then(members => {
+      if (controller.signal.aborted) return
+      setUsers(members)
+      setStatus(members.length ? 'ready' : 'empty')
+    }).catch(() => {
+      if (!controller.signal.aborted) setStatus('error')
+    })
+    return () => controller.abort()
+  }, [status])
+
+  if (status === 'ready') return <Workspace initialUsers={users} demo={false} />
+  if (status === 'demo') return <Workspace initialUsers={demoUsers} demo />
+
+  return (
+    <main className="page-content">
+      <h1>Horizon Hub</h1>
+      <p role="status">
+        {status === 'loading' && '部員一覧を読み込んでいます…'}
+        {status === 'empty' && '登録されている部員がいません。'}
+        {status === 'error' && '部員一覧を取得できませんでした。APIの起動と接続を確認してください。'}
+      </p>
+      {status !== 'loading' && (
+        <button className="action-button primary-action" onClick={() => setStatus('loading')}>再読み込み</button>
+      )}
+      {status === 'error' && (
+        <button className="action-button secondary-action" onClick={() => setStatus('demo')}>仮ユーザーで試す</button>
+      )}
+    </main>
+  )
+}
+
+function Workspace({ initialUsers, demo }: { initialUsers: Member[], demo: boolean }) {
+  const [page, setPage] = useState<Page>(pages[0])
+  const [users, setUsers] = useState(initialUsers)
+  const [userId, setUserId] = useState(initialUsers[0].id)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [sending, setSending] = useState(false)
+  const [postError, setPostError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const [replies, setReplies] = useState<Record<string, Record<string, Reply>>>({})
+  const others = users.filter(user => user.id !== userId)
+  const candidates = others.filter(user => user.post && !replies[userId]?.[user.id])
+  const matches = others.filter(user =>
+    replies[userId]?.[user.id] === 'like' && replies[user.id]?.[userId] === 'like'
+  )
+
+  async function post(text: string) {
+    if (sending) return
+    if (!demo) {
+      setSending(true)
+      setPostError(null)
+      const error = await savePost(userId, text)
+      setSending(false)
+      if (error) {
+        setPostError(error)
+        return
+      }
+      setSaved(true)
+    }
+    setUsers(previous => previous.map(user =>
+      user.id === userId ? { ...user, post: text, postedAt: 'たった今の投稿' } : user
+    ))
+    setDrafts(previous => ({ ...previous, [userId]: '' }))
+    setPage(pages[1])
+  }
+
+  function reply(to: string, value: Reply) {
+    setReplies(previous => ({
+      ...previous,
+      [userId]: { ...previous[userId], [to]: value },
+    }))
+  }
+
+  return (
+    <div className="app-layout">
+      <aside className="sidebar">
+        <div className="brand"><Icon name="laptop" /><span>Horizon Hub</span></div>
+        <nav className="page-menu" aria-label="画面メニュー">
+          {pages.map(item => (
+            <button key={item.id} type="button" aria-current={item.id === page.id ? 'page' : undefined}
+              disabled={sending}
+              onClick={() => {
+                setSaved(false)
+                setPage(item)
+              }}>
+              <Icon name={item.id} />{item.label}
+            </button>
+          ))}
+        </nav>
+      </aside>
+      <div className="workspace">
+        <header className="topbar">
+          <label className="user-switch">
+            <span className="sr-only">操作するユーザー</span>
+            <select value={userId} disabled={sending} onChange={event => {
+              setUserId(event.target.value)
+              setPostError(null)
+              setSaved(false)
+            }}>
+              {users.map(user => (
+                <option key={user.id} value={user.id}>{user.name}（{user.grade}）</option>
+              ))}
+            </select>
+            <Icon name="down" />
+          </label>
+        </header>
+        <main className="page-content" key={userId}>
+          <h1>{page.title}</h1>
+          {demo && <p className="post-hint">デモ中です。投稿と返事はこのタブにだけ反映されます。</p>}
+          {saved && <p role="status">投稿を保存しました。</p>}
+          {!demo && page.id !== 'post' && (
+            <p className="post-hint">候補とマッチは、このタブでの投稿と返事を使ったデモです。</p>
+          )}
+          {page.id === 'post' && (
+            <PostPage draft={drafts[userId] ?? ''} sending={sending} error={postError}
+              onDraftChange={text => {
+                setPostError(null)
+                setDrafts(previous => ({ ...previous, [userId]: text }))
+              }}
+              onPost={post} />
+          )}
+          {page.id === 'candidates' && <CandidatesPage candidates={candidates} onReply={reply} />}
+          {page.id === 'matches' && <MatchesPage matches={matches} />}
+        </main>
+      </div>
+    </div>
+  )
+}
