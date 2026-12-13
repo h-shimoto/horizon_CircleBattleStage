@@ -1,6 +1,6 @@
-import type { DemoUser } from '../demoUsers'
+import type { Member } from '../demoUsers'
 
-type Candidate = DemoUser & { common_tags?: string[] }
+type Candidate = Member & { common_tags?: string[] }
 
 interface CandidatesPageProps {
   candidates: Candidate[]

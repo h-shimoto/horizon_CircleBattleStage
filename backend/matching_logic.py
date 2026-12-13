@@ -1,56 +1,98 @@
 """投稿のタグ付け、ベクトル化、部員ごとの候補抽出を行う。"""
 
+import logging
 import re
+import unicodedata
 from threading import Lock
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
 
-# デモ5例の期待候補を全員拾えた暫定値。③の呼び出しとローカル再生で共用する。
-DEMO_THRESHOLD = 0.87
+# 投稿の本文や個人情報を出さず、比較できなかった件数だけを記録する。
+logger = logging.getLogger(__name__)
+
+# 期待する相手の最低値（約0.87307）に少し余裕を残す。③とデモで同じ値を使う。
+DEMO_THRESHOLD = 0.8725
 
 # 同一プロセスの初回呼び出しが重なっても、モデルは一度だけ作る。
 _model: SentenceTransformer | None = None
 _model_lock = Lock()
 
 
-# ローカルデモ用の辞書案。キーは候補カードに渡すタグ名、値は本文から拾う表記。
+# キーは保存済み投稿と照合するタグ名。表記ゆれは値の側に追加し、既存の名前を保つ。
 TAG_KEYWORDS = {
-    "python": ["python", "パイソン"],
-    "Discord": ["discord", "ディスコード"],
-    "Bot開発": ["bot", "ボット"],
+    "python": ["python", "python3", "パイソン"],
+    "Discord": ["discord", "discordbot", "ディスコード"],
+    "Bot開発": ["bot", "discordbot", "chatbot", "ボット"],
     "3D制作": ["3d", "blender", "モデリング", "立体で再現"],
-    "データ分析": ["データ分析", "集計", "可視化", "グラフに", "kaggle"],
-    "UI設計": ["ui", "ユーザーインターフェース", "画面設計", "画面を改善", "ボタンの位置"],
+    "データ分析": ["データ分析", "データ解析", "集計", "可視化", "グラフに", "kaggle", "pandas"],
+    "UI設計": ["ui", "ユーザーインターフェース", "画面設計", "画面を改善", "ボタンの位置", "figma"],
     "React": ["react", "reactjs"],
     "Flet": ["flet"],
     "自動化": ["自動化", "自動で", "自動通知", "通知ボット", "通知bot"],
-    "部室予約": ["予約", "空き枠", "利用申請"],
+    "部室予約": ["予約", "空き枠", "利用申請", "空室確認"],
     "会計": ["会計", "精算", "領収書", "レシート", "帳簿"],
     "ギター": ["ギター", "guitar"],
     "音声制作": ["効果音", "音声編集", "音声制作"],
     "貸出管理": ["貸出管理", "貸出ケーブル", "返却を記録", "貸し出し管理"],
+
+    # 言語・フレームワークと、チーム開発で使うツール。
+    "JavaScript": ["javascript", "js", "ジャバスクリプト"],
+    "TypeScript": ["typescript", "ts", "タイプスクリプト"],
+    "Java": ["java", "ジャバ"],
+    "C++": ["c++", "シープラ"],
+    "C#": ["c#", "シーシャープ"],
+    "HTML": ["html", "html5"],
+    "CSS": ["css", "css3"],
+    "Vue": ["vue", "vuejs"],
+    "Next.js": ["next.js", "nextjs"],
+    "Node.js": ["node.js", "nodejs"],
+    "FastAPI": ["fastapi"],
+    "Django": ["django", "ジャンゴ"],
+    "Flutter": ["flutter", "フラッター"],
+    "Firebase": ["firebase", "firestore"],
+    "SQL": ["sql", "mysql", "postgresql", "sqlite"],
+    "GitHub": ["github", "ギットハブ"],
+    "Docker": ["docker", "ドッカー"],
+
+    # 活動や制作テーマは使用言語とは別に拾う。
+    "Web開発": ["web開発", "webアプリ", "webサイト", "ウェブアプリ", "ウェブサイト", "サイト制作"],
+    "ハッカソン": ["ハッカソン", "hackathon"],
+    "競技プログラミング": ["競技プログラミング", "競プロ", "atcoder"],
+    "機械学習": ["機械学習", "深層学習", "ディープラーニング", "pytorch", "tensorflow"],
+    "生成AI": ["生成ai", "大規模言語モデル", "llm", "chatgpt"],
+    "ゲーム開発": ["ゲーム開発", "ゲーム制作", "ゲームを作", "ゲーム作り", "unity", "godot", "unreal engine"],
+    "動画編集": ["動画編集", "動画を編集", "映像編集", "premiere pro", "davinci resolve"],
+    "イラスト": ["イラスト", "お絵描き", "クリスタ", "clip studio"],
+    "作曲": ["作曲", "楽曲制作", "dtm", "ボカロ"],
 }
 
 
+def _matches_keyword(keyword: str, text: str) -> bool:
+    """英語の技術名は日本語に隣接しても拾い、英単語の一部や拡張子とは区別する。"""
+    if keyword.isascii():
+        # JavaScriptのJava、robotのbot、Next.jsのjsなどの誤検出を防ぐ。
+        prefix = r"(?<![a-z0-9.])" if keyword in {"js", "ts"} else r"(?<![a-z0-9])"
+        return re.search(prefix + re.escape(keyword) + r"(?![a-z0-9])", text) is not None
+    if keyword == "ボット":
+        return re.search(r"(?<!ロ)ボット", text) is not None
+    if keyword == "ジャバ":
+        return "ジャバ" in text.replace("ジャバスクリプト", "")
+    return keyword in text
+
+
 def extract_tags(text: str) -> list[str]:
-    """大文字・小文字を区別せず、本文にキーワードがあるタグを辞書の登録順に返す。"""
-    normalized_text = text.casefold()
-    # 短い英語の技術名を英単語単位で比較し、build の ui や reaction の react を除く。
-    english_words = set(re.findall(r"[a-z0-9]+", normalized_text))
+    """タグ判定だけ全角・半角と大小文字をそろえ、元の本文はベクトル化用に保つ。"""
+    normalized_text = unicodedata.normalize("NFKC", text).casefold()
     tags = []
 
     # 同じタグのキーワードが複数見つかっても、タグを追加するのは一度だけ。
     for tag, keywords in TAG_KEYWORDS.items():
         # 「部室の3D制作」や「映画の予約」に部室予約を付けないため、場所と用途の両方を見る。
-        if tag == "部室予約" and not any(room in text for room in ("部室", "部屋")):
+        if tag == "部室予約" and not any(room in normalized_text for room in ("部室", "部屋")):
             continue
-        if any(
-            keyword in english_words if keyword in {"ui", "react", "reactjs", "flet"}
-            else keyword.casefold() in normalized_text
-            for keyword in keywords
-        ):
+        if any(_matches_keyword(keyword, normalized_text) for keyword in keywords):
             tags.append(tag)
 
     return tags
@@ -72,6 +114,9 @@ lad_model = load_model
 def embed_text(model: SentenceTransformer, text: str) -> list[float]:
     """新規・過去の投稿に同じ接頭辞を付け、384次元の数値リストにする。"""
     vector = model.encode(f"query: {text}", convert_to_numpy=True)
+    # モデルを取り違えた場合に、既存の投稿と比較できない次元の値を保存させない。
+    if vector.shape != (384,):
+        raise ValueError("モデルの出力は384次元のベクトルである必要があります")
     return vector.tolist()
 
 
@@ -80,34 +125,65 @@ def analyze_post(model: SentenceTransformer, text: str) -> dict:
     return {"tags": extract_tags(text), "vector": embed_text(model, text)}
 
 
+def _unit_vector(values) -> np.ndarray:
+    """比較に使える数値かを確認し、向きを保ったまま長さを1にそろえる。"""
+    # Firestoreのリストに混ざった文字列や真偽値を数値として扱わない。
+    if isinstance(values, list) and not all(type(x) in (int, float) for x in values):
+        raise ValueError("ベクトルの要素は数値にしてください")
+    vector = np.asarray(values)
+    if vector.ndim != 1 or vector.dtype.kind not in "iuf":
+        raise ValueError("ベクトルは一次元の数値配列にしてください")
+    vector = vector.astype(float, copy=False)
+    length = np.linalg.norm(vector)
+    if not np.isfinite(length) or length == 0:
+        raise ValueError("長さが0または有限でないベクトルは比較できません")
+    return vector / length
+
+
+def _similarity_to(unit_vector: np.ndarray, other) -> float:
+    """正規化済みの基準ベクトルと比較相手の内積からコサイン類似度を求める。"""
+    other_unit = _unit_vector(other)
+    if unit_vector.shape != other_unit.shape:
+        raise ValueError("比較するベクトルは同じ次元数にしてください")
+    return float(np.clip(np.dot(unit_vector, other_unit), -1.0, 1.0))
+
+
 def cosine_similarity(left, right) -> float:
-    """2つのベクトルの向きがどの程度近いかを、内積と長さから求める。"""
-    left_vector = np.asarray(left, dtype=float)
-    right_vector = np.asarray(right, dtype=float)
-    if left_vector.ndim != 1 or left_vector.shape != right_vector.shape:
-        raise ValueError("比較するベクトルは同じ次元数の一次元配列にしてください")
-    if not (np.isfinite(left_vector).all() and np.isfinite(right_vector).all()):
-        raise ValueError("ベクトルの要素は有限の数値にしてください")
+    """単独で比較する場合は、左右どちらのベクトルの異常も呼び出し元に伝える。"""
+    return _similarity_to(_unit_vector(left), right)
 
-    # 長さが0では向きが定まらず、類似度を計算できない。
-    length_product = np.linalg.norm(left_vector) * np.linalg.norm(right_vector)
-    if length_product == 0:
-        raise ValueError("長さが0のベクトルは比較できません")
 
-    score = np.dot(left_vector, right_vector) / length_product
-    return float(np.clip(score, -1.0, 1.0))
+def _has_post_metadata(post) -> bool:
+    """候補に必要な2つのIDとタグを確認する。タグが空の投稿も比較対象に含める。"""
+    if not isinstance(post, dict):
+        return False
+    for key in ("user_id", "post_id"):
+        if not isinstance(post.get(key), str) or not post[key].strip():
+            return False
+    tags = post.get("tags")
+    return isinstance(tags, list) and all(isinstance(tag, str) for tag in tags)
 
 
 def find_candidates(new_post: dict, past_posts: list[dict], threshold: float) -> list[dict]:
     """分析済みの投稿から、基準値以上の相手を部員ごとに1人ずつ類似度順で返す。"""
+    # 新規投稿の異常は過去投稿の異常と区別し、比較対象がゼロでも呼び出し元に伝える。
+    new_vector = _unit_vector(new_post["vector"])
     best_by_user = {}
+    skipped = 0
     for post in past_posts:
+        if not _has_post_metadata(post):
+            skipped += 1
+            continue
         user_id = post["user_id"]
         if user_id == new_post["user_id"]:
             continue
 
-        # 過去投稿の保存済みベクトルを使う。投稿時期による絞り込みは行わない。
-        score = cosine_similarity(new_post["vector"], post["vector"])
+        # 壊れた過去投稿だけを除き、同じ部員の別の投稿も引き続き比較する。
+        try:
+            score = _similarity_to(new_vector, post.get("vector"))
+        except ValueError:
+            skipped += 1
+            continue
         previous = best_by_user.get(user_id)
         if score < threshold or (previous is not None and score <= previous["similarity"]):
             continue
@@ -119,6 +195,9 @@ def find_candidates(new_post: dict, past_posts: list[dict], threshold: float) ->
             "similarity": score,
             "common_tags": [tag for tag in new_post["tags"] if tag in post["tags"]],
         }
+
+    if skipped:
+        logger.warning("ID・タグ・ベクトルが不正な過去投稿を%d件除外しました", skipped)
 
     # 既存ペアの情報がない段階では、新規5人の上限をここでかけない。
     return sorted(best_by_user.values(), key=lambda candidate: candidate["similarity"], reverse=True)
