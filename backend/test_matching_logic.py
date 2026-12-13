@@ -1,6 +1,8 @@
 """モデルをダウンロードせず、既知のベクトルで候補抽出の約束を確認する。"""
 
+import json
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -16,6 +18,41 @@ from matching_logic import (
 
 
 class ApiMatchingTests(unittest.TestCase):
+    @patch("matching_logic.load_model")
+    def test_candidates_near_threshold(self, load_model):
+        # 0.87台のわずかな差を表示用に丸めず、共通タグがなくても基準以上なら返す。
+        load_model.return_value.encode.return_value = np.array([1.0] + [0.0] * 383)
+        posts = []
+        for index, score in enumerate((0.8724, 0.87307, 0.94)):
+            # 長さ1のベクトルを作り、先頭の値が新規投稿とのコサイン類似度になるようにする。
+            posts.append({
+                "user_id": f"user{index}", "post_id": f"post{index}",
+                "tags": ["TypeScript"] if index != 1 else [],
+                "vector": [score, (1 - score**2)**0.5] + [0.0] * 382,
+            })
+        result = analyze_and_match("me", "ＴＳでハッカソンに出たい", posts)
+        self.assertEqual([c["user_id"] for c in result["candidates"]], ["user2", "user1"])
+        self.assertEqual([c["common_tags"] for c in result["candidates"]], [["TypeScript"], []])
+        self.assertAlmostEqual(result["candidates"][1]["similarity"], 0.87307)
+
+    @patch("matching_logic.load_model")
+    def test_all_past_posts_invalid(self, load_model):
+        # 過去投稿がすべて壊れていても、③が新規投稿を保存するための値は返す。
+        vector = [1.0] + [0.0] * 383
+        load_model.return_value.encode.return_value = np.array(vector)
+        broken = {"user_id": "u02", "post_id": "bad", "tags": [], "vector": [0.0] * 384}
+        with self.assertLogs("matching_logic", level="WARNING"):
+            result = analyze_and_match("u01", "Discord", [broken])
+        self.assertEqual(result, {"tags": ["Discord"], "vector": vector, "candidates": []})
+
+    @patch("matching_logic.load_model")
+    def test_invalid_new_vector_is_not_ignored(self, load_model):
+        # 新規投稿の分析失敗は保存してはいけないので、候補ゼロとして扱わない。
+        for vector in (np.zeros(384), np.ones(383), np.full(384, np.nan)):
+            with self.subTest(size=vector.size), self.assertRaises(ValueError):
+                load_model.return_value.encode.return_value = vector
+                analyze_and_match("u01", "Discord", [])
+
     @patch("matching_logic._model", None)
     @patch("matching_logic.SentenceTransformer")
     def test_preloaded_model_is_reused(self, constructor):
@@ -57,6 +94,33 @@ class ApiMatchingTests(unittest.TestCase):
 
 
 class MatchingTests(unittest.TestCase):
+    def test_tag_aliases_and_word_boundaries(self):
+        # 全角・半角・別名が混ざっても1種類につき1タグ。別の技術名の一部は拾わない。
+        examples = [
+            ("Ｆｌｅｔで部室の予約Ｂｏｔを作りたい", ["Bot開発", "Flet", "部室予約"]),
+            ("ＤｉｓｃｏｒｄＢｏｔとﾃﾞｨｽｺｰﾄﾞの連携", ["Discord", "Bot開発"]),
+            ("Next.js＋Node.jsとTypeScript、TS", ["TypeScript", "Next.js", "Node.js"]),
+            ("JS、JavaScript、ジャバスクリプト", ["JavaScript"]),
+            ("JavaとC++、Ｃ＃でUnityのゲーム制作", ["Java", "C++", "C#", "ゲーム開発"]),
+            ("ReactでUIを作ってハッカソンに出たい", ["UI設計", "React", "ハッカソン"]),
+            ("PyTorchで機械学習と生成ＡＩを試す", ["機械学習", "生成AI"]),
+            ("FirestoreとFirebaseをFastAPIから使う", ["FastAPI", "Firebase"]),
+            ("GitHubでAtCoderの競プロ記録を管理", ["GitHub", "競技プログラミング"]),
+            ("DTMで作曲して動画編集する", ["動画編集", "作曲"]),
+            ("robot、ロボット、bottle、supply、community、NoSQL", []),
+        ]
+        for text, expected in examples:
+            with self.subTest(text=text):
+                self.assertEqual(extract_tags(text), expected)
+
+    def test_seed_tags_match_dictionary(self):
+        # ③に渡した初期データと新しい辞書で、共通タグに使う名前が一致するか検証する。
+        path = Path(__file__).with_name("seed_data.json")
+        seed = json.loads(path.read_text(encoding="utf-8"))
+        for post in seed["posts"]:
+            with self.subTest(text=post["text"]):
+                self.assertEqual(extract_tags(post["text"]), post["tags"])
+
     def test_post_analysis(self):
         # モデルに渡した文字列と、保存用に返したタグ・ベクトルを確認する。
         model = Mock()
@@ -114,6 +178,28 @@ class MatchingTests(unittest.TestCase):
         ]
         candidates = analyze_and_match("u01", "テスト", posts)["candidates"]
         self.assertEqual([c["user_id"] for c in candidates], ["u02", "u03", "u04", "u05", "u06", "u07"])
+
+    def test_skip_only_broken_posts(self):
+        # 同じ人の別の投稿も残し、壊れた行の前後で順位や共通タグが変わらないことを確認する。
+        new = {"user_id": "me", "vector": [1, 0], "tags": ["Discord"]}
+        good = {"user_id": "a", "post_id": "valid", "tags": ["Discord"], "vector": [4, 3]}
+        best = {"user_id": "b", "post_id": "best", "tags": [], "vector": [1, 0]}
+        broken = {**good, "post_id": "broken", "vector": [1, 0]}
+        invalid = [
+            None, {}, {**broken, "user_id": []}, {**broken, "post_id": " "},
+            {**broken, "tags": None}, {**broken, "tags": "Discord"}, {**broken, "tags": [1]},
+            {**broken, "vector": None}, {**broken, "vector": [0, 0]},
+            {**broken, "vector": [1]}, {**broken, "vector": [[1, 0]]},
+            {**broken, "vector": [float("inf"), 0]}, {**broken, "vector": [float("nan"), 0]},
+            {**broken, "vector": ["1", 0]}, {**broken, "vector": [True, 0]},
+        ]
+        # 必須項目が欠けた場合も、その投稿だけを除く。
+        invalid.extend({k: v for k, v in broken.items() if k != key} for key in broken)
+        with self.assertLogs("matching_logic", level="WARNING") as logs:
+            result = find_candidates(new, [good, *invalid, best], 0.6)
+        self.assertEqual(result, find_candidates(new, [good, best], 0.6))
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn(f"{len(invalid)}件", logs.output[0])
 
     def test_invalid_saved_vectors(self):
         # 壊れた保存データを候補に混ぜず、どの入力がおかしいかを検出する。
