@@ -3,7 +3,7 @@
 from itertools import combinations
 
 from demo_data import LABELED_PAIRS, NEW_POST, PAST_POSTS
-from matching_logic import cosine_similarity, embed_text, load_model
+from matching_logic import DEMO_THRESHOLD, cosine_similarity, embed_text, load_model
 
 
 def compare_posts():
@@ -33,8 +33,8 @@ if __name__ == "__main__":
 
     # 候補の取りこぼしと余分な候補を、丸める前のスコアで数える。
     print("基準値  取りこぼし  余分な候補")
-    for percent in range(80, 96):
-        threshold = percent / 100
+    # 1%刻みの比較に、実際にAPIが使う基準値も含める。
+    for threshold in sorted({percent / 100 for percent in range(80, 96)} | {DEMO_THRESHOLD}):
         missed = sum(expected and score < threshold for score, expected in labeled_scores)
         extra = sum(not expected and score >= threshold for score, expected in labeled_scores)
-        print(f"{threshold:.2f}      {missed}          {extra}")
+        print(f"{threshold:.4f}      {missed}          {extra}")
