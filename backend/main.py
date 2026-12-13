@@ -1,14 +1,22 @@
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import FastAPI,HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel ,Field
 
-from ai_stub import analyze_and_match
 from candidate_store import save_candidates
 from db import db
+from matching_logic import analyze_and_match, load_model   # ④（橋本さん）の本物のAI
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    load_model()    # 受付を始める前に、AIのモデルを1回だけ読み込む
+    yield           # ここでAPIが動いている。止めるとこの下に戻ってくる
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
