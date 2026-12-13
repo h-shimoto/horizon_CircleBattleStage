@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel ,Field
 
 from ai_stub import analyze_and_match
+from candidate_store import save_candidates
 from db import db
 
 app = FastAPI()
@@ -64,7 +65,6 @@ def create_post(body: PostRequest):
             "tags": data["tags"],
             "vector": data["vector"],
         })
-    print("④に渡す投稿の数:", len(other_posts), [p["user_id"] for p in other_posts])
     # 3. ④に渡して、tags と vector を受け取る
     result = analyze_and_match(body.user_id, body.text, other_posts)
 
@@ -77,5 +77,8 @@ def create_post(body: PostRequest):
         "created_at": datetime.now(timezone.utc),         # 今の時刻（世界標準時）
     }
     _, post_ref = db.collection("posts").add(new_post)
+
+    # 5・6. 候補を絞って candidates に保存する（F4-3・F4-2）
+    log = save_candidates(post_ref.id, new_post, result["candidates"])
 
     return {"post_id": post_ref.id}
