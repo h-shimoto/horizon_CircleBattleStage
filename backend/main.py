@@ -1,11 +1,13 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import FastAPI,HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from firebase_admin import firestore
 from pydantic import BaseModel ,Field
 
-from candidate_store import save_candidates
+from candidate_store import make_pair_id, save_candidates
 from db import db
 from matching_logic import analyze_and_match, load_model   # ④（橋本さん）の本物のAI
 
@@ -38,6 +40,25 @@ class PostRequest(BaseModel):     # 画面から受け取る形
 class PostResponse(BaseModel):    # 画面に返す形
     post_id: str
 
+
+class Candidate(BaseModel):       # 候補画面に返す1人分
+    user_id: str                  # 相手のID（返事を送るときに使う）
+    name: str
+    grade: int
+    common_tags: list[str]
+    text: str                     # 相手のつぶやき
+    created_at: datetime          # 相手のつぶやきの投稿日時
+
+
+class LikeRequest(BaseModel):     # 返事として受け取る形
+    from_user_id: str             # 返事をした人（操作中のユーザー）
+    to_user_id: str               # 返事をされた人（候補の相手）
+    answer: Literal["like", "pass"]   # like=話してみたい / pass=今回はパス。それ以外は422
+
+
+class LikeResponse(BaseModel):
+    like_id: str
+
 @app.get("/")
 def health():
     return{"status":"ok"}
@@ -65,13 +86,22 @@ def create_post(body: PostRequest):
     other_posts = []
     for doc in db.collection("posts").stream():
         data = doc.to_dict()
-        if data["user_id"] == body.user_id:
+        # .get() は、項目がなくてもエラーにならず None（なし）を返す読み方
+        post_user_id = data.get("user_id")
+        tags = data.get("tags")
+        vector = data.get("vector")
+
+        # 項目が欠けた投稿（コンソールで手で作ったものなど）は、エラーで止まらないように飛ばす
+        if post_user_id is None or tags is None or vector is None:
+            print("項目が欠けた投稿を飛ばしました:", doc.id)   # 本文は出さず、IDだけ出す
+            continue
+        if post_user_id == body.user_id:
             continue                      # 本人の投稿は比べないので飛ばす
         other_posts.append({
             "post_id": doc.id,
-            "user_id": data["user_id"],
-            "tags": data["tags"],
-            "vector": data["vector"],
+            "user_id": post_user_id,
+            "tags": tags,
+            "vector": vector,
         })
     # 3. ④に渡して、tags と vector を受け取る
     result = analyze_and_match(body.user_id, body.text, other_posts)
@@ -90,3 +120,68 @@ def create_post(body: PostRequest):
     log = save_candidates(post_ref.id, new_post, result["candidates"])
 
     return {"post_id": post_ref.id}
+
+
+@app.get("/candidates", response_model=list[Candidate])
+def get_candidates(user_id: str):
+    # 1. 操作中のユーザーがいるか確かめる
+    if not db.collection("users").document(user_id).get().exists:
+        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+
+    # 2. 自分を含むペアを取り出す
+    pairs = db.collection("candidates").where(
+        filter=firestore.FieldFilter("user_ids", "array_contains", user_id)
+    ).stream()
+
+    result = []
+    for doc in pairs:
+        pair = doc.to_dict()
+        other = [uid for uid in pair["user_ids"] if uid != user_id][0]   # 相手のID
+
+        # 3. 自分がもう返事した相手は除く（相手の返事は見ない）
+        if db.collection("likes").document(f"{user_id}_{other}").get().exists:
+            continue
+
+        # 4. 相手の名前・学年を users から取ってくる
+        other_doc = db.collection("users").document(other).get()
+        if not other_doc.exists:
+            continue
+        other_user = other_doc.to_dict()
+
+        other_post = pair["posts"][other]
+        result.append({
+            "user_id": other,
+            "name": other_user["name"],
+            "grade": other_user["grade"],
+            "common_tags": pair["common_tags"],
+            "text": other_post["text"],
+            "created_at": other_post["created_at"],
+            "similarity": pair["similarity"],    # 並べ替えにだけ使う（画面には返さない）
+        })
+
+    # 5. 似ている順に並べる
+    result.sort(key=lambda c: c["similarity"], reverse=True)
+    return result
+
+
+@app.post("/likes", status_code=201, response_model=LikeResponse)
+def create_like(body: LikeRequest):
+    # 1. 候補のペアか確かめる（候補になっていない相手には返事できない）
+    pair_id = make_pair_id(body.from_user_id, body.to_user_id)
+    if not db.collection("candidates").document(pair_id).get().exists:
+        raise HTTPException(status_code=404, detail="候補のペアが見つかりません")
+
+    # 2. 同じ相手への2回目の返事は受け付けない
+    like_id = f"{body.from_user_id}_{body.to_user_id}"
+    like_ref = db.collection("likes").document(like_id)
+    if like_ref.get().exists:
+        raise HTTPException(status_code=409, detail="すでに返事をしています")
+
+    # 3. likes に保存する（IDは「自分のID_相手のID」）
+    like_ref.set({
+        "from_user_id": body.from_user_id,
+        "to_user_id": body.to_user_id,
+        "answer": body.answer,
+        "created_at": datetime.now(timezone.utc),
+    })
+    return {"like_id": like_id}
