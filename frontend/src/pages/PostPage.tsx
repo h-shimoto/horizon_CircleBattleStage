@@ -1,10 +1,12 @@
 interface PostPageProps {
   draft: string
+  sending: boolean
+  error: string | null
   onDraftChange: (text: string) => void
   onPost: (text: string) => void
 }
 
-export function PostPage({ draft, onDraftChange, onPost }: PostPageProps) {
+export function PostPage({ draft, sending, error, onDraftChange, onPost }: PostPageProps) {
   return (
     <form
       className="post-composer"
@@ -22,11 +24,13 @@ export function PostPage({ draft, onDraftChange, onPost }: PostPageProps) {
         aria-describedby="post-hint"
         placeholder="例：Fletで部室の予約botを作りたい"
         value={draft}
+        disabled={sending}
         onChange={(event) => onDraftChange(event.target.value)}
         rows={5}
       />
-      <button className="action-button primary-action" disabled={!draft.trim()} type="submit">
-        投稿する
+      {error && <p role="alert">{error}</p>}
+      <button className="action-button primary-action" disabled={sending || !draft.trim()} type="submit">
+        {sending ? '投稿中…' : '投稿する'}
       </button>
     </form>
   )
