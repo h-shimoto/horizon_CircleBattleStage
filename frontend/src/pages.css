@@ -38,9 +38,11 @@
 
 .primary-action { background: var(--blue); color: #fff; }
 .primary-action:hover:enabled { background: #073abb; }
-.primary-action:disabled { opacity: .62; cursor: default; }
+.action-button:disabled { opacity: .62; cursor: default; }
 .secondary-action { border-color: #899bb7; color: var(--ink); background: #fff; }
 .secondary-action:hover { background: #f1f5fd; }
+
+.list-controls { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
 
 .candidate-list,
 .matches-list {

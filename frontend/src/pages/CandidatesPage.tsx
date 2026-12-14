@@ -1,13 +1,15 @@
 import type { Member } from '../demoUsers'
+import type { Reply } from '../matchingApi'
 
 type Candidate = Member & { common_tags?: string[] }
 
 interface CandidatesPageProps {
   candidates: Candidate[]
-  onReply: (id: string, reply: 'like' | 'pass') => void
+  pending?: string | null
+  onReply: (id: string, reply: Reply) => void
 }
 
-export function CandidatesPage({ candidates, onReply }: CandidatesPageProps) {
+export function CandidatesPage({ candidates, onReply, pending = null }: CandidatesPageProps) {
   if (candidates.length === 0) {
     return <p className="members-empty" role="status">今は候補の部員がいません。</p>
   }
@@ -33,12 +35,13 @@ export function CandidatesPage({ candidates, onReply }: CandidatesPageProps) {
                 </ul>
               )}
               <blockquote className="member-post">「{member.post}」</blockquote>
+              {pending === member.id && <span role="status">返事を保存しています…</span>}
               <div className="candidate-actions">
-                <button type="button" className="action-button primary-action"
+                <button type="button" disabled={pending !== null} className="action-button primary-action"
                   onClick={() => onReply(member.id, 'like')}>
                   話してみたい
                 </button>
-                <button type="button" className="action-button secondary-action"
+                <button type="button" disabled={pending !== null} className="action-button secondary-action"
                   onClick={() => onReply(member.id, 'pass')}>
                   今回はパス
                 </button>

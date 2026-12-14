@@ -4,6 +4,8 @@ import { Icon } from './Icon'
 import { PostPage } from './pages/PostPage'
 import { CandidatesPage } from './pages/CandidatesPage'
 import { MatchesPage } from './pages/MatchesPage'
+import { LiveList } from './pages/LiveList'
+import { apiUrl, type Reply } from './matchingApi'
 import './pages.css'
 
 const pages = [
@@ -13,9 +15,6 @@ const pages = [
 ] as const
 
 type Page = (typeof pages)[number]
-type Reply = 'like' | 'pass'
-
-const apiUrl = 'http://127.0.0.1:8000'
 
 async function fetchUsers(signal: AbortSignal): Promise<Member[]> {
   const response = await fetch(apiUrl + '/users', { signal })
@@ -100,10 +99,11 @@ function Workspace({ initialUsers, demo }: { initialUsers: Member[], demo: boole
   const [postError, setPostError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [replies, setReplies] = useState<Record<string, Record<string, Reply>>>({})
-  const others = users.filter(user => user.id !== userId)
+  const others = demo ? users.filter(user => user.id !== userId) : []
   const candidates = others.filter(user => user.post && !replies[userId]?.[user.id])
-  const matches = others.filter(user =>
-    replies[userId]?.[user.id] === 'like' && replies[user.id]?.[userId] === 'like'
+  const matches = others.flatMap(user =>
+    user.contact && replies[userId]?.[user.id] === 'like' && replies[user.id]?.[userId] === 'like'
+      ? [{ name: user.name, contact: user.contact }] : []
   )
 
   async function post(text: string) {
@@ -118,15 +118,16 @@ function Workspace({ initialUsers, demo }: { initialUsers: Member[], demo: boole
         return
       }
       setSaved(true)
+    } else {
+      setUsers(previous => previous.map(user =>
+        user.id === userId ? { ...user, post: text, postedAt: 'たった今の投稿' } : user
+      ))
     }
-    setUsers(previous => previous.map(user =>
-      user.id === userId ? { ...user, post: text, postedAt: 'たった今の投稿' } : user
-    ))
     setDrafts(previous => ({ ...previous, [userId]: '' }))
     setPage(pages[1])
   }
 
-  function reply(to: string, value: Reply) {
+  function demoReply(to: string, value: Reply) {
     setReplies(previous => ({
       ...previous,
       [userId]: { ...previous[userId], [to]: value },
@@ -171,7 +172,7 @@ function Workspace({ initialUsers, demo }: { initialUsers: Member[], demo: boole
           {demo && <p className="post-hint">デモ中です。投稿と返事はこのタブにだけ反映されます。</p>}
           {saved && <p role="status">投稿を保存しました。</p>}
           {!demo && page.id !== 'post' && (
-            <p className="post-hint">候補とマッチは、このタブでの投稿と返事を使ったデモです。</p>
+            <LiveList key={page.id} userId={userId} page={page.id} />
           )}
           {page.id === 'post' && (
             <PostPage draft={drafts[userId] ?? ''} sending={sending} error={postError}
@@ -181,8 +182,8 @@ function Workspace({ initialUsers, demo }: { initialUsers: Member[], demo: boole
               }}
               onPost={post} />
           )}
-          {page.id === 'candidates' && <CandidatesPage candidates={candidates} onReply={reply} />}
-          {page.id === 'matches' && <MatchesPage matches={matches} />}
+          {demo && page.id === 'candidates' && <CandidatesPage candidates={candidates} onReply={demoReply} />}
+          {demo && page.id === 'matches' && <MatchesPage matches={matches} />}
         </main>
       </div>
     </div>
