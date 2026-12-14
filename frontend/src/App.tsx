@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { demoUsers, type Member } from './demoUsers'
 import { Icon } from './Icon'
 import { PostPage } from './pages/PostPage'
@@ -96,6 +96,7 @@ function Workspace({ initialUsers, demo }: { initialUsers: Member[], demo: boole
   const [userId, setUserId] = useState(initialUsers[0].id)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [sending, setSending] = useState(false)
+  const postInFlight = useRef(false)
   const [postError, setPostError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [replies, setReplies] = useState<Record<string, Record<string, Reply>>>({})
@@ -107,12 +108,19 @@ function Workspace({ initialUsers, demo }: { initialUsers: Member[], demo: boole
   )
 
   async function post(text: string) {
-    if (sending) return
+    if (postInFlight.current) return
     if (!demo) {
+      // 同じ描画中に submit が続いても、保存リクエストを1件に抑える。
+      postInFlight.current = true
       setSending(true)
       setPostError(null)
-      const error = await savePost(userId, text)
-      setSending(false)
+      let error: string | null
+      try {
+        error = await savePost(userId, text)
+      } finally {
+        postInFlight.current = false
+        setSending(false)
+      }
       if (error) {
         setPostError(error)
         return
