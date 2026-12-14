@@ -43,11 +43,16 @@ python -B demo_matching.py --load demo_snapshot.json --text "空いた部室を�
 
 `--export` は指定したファイルを置き換えます。`demo_snapshot.json` はローカルの検証用で、Gitの除外対象です。以前の `year`・`posted_at` 形式のJSONもそのまま再生できます。新しい部員IDと連絡先で試すときは再度書き出してください。
 
-## ③のバックエンドへ渡すもの
+## ③の投稿APIとローカルデモの違い
 
-- `analyze_and_match(new_user_id, new_text, other_posts)` は新規投稿の `tags`、384要素の `vector`、候補一覧 `candidates` を返します。`--text` でもこの関数を使います。
-- 内部で `analyze_post` が新しい本文だけを分析します。`find_candidates` が本人の投稿を除き、相手ごとに最も似た過去投稿を1件選びます。共通タグが空でも基準値以上なら候補です。
-- ④は基準を満たす全員を類似度順に渡し、③が既存ペアを除いて新規最大5人を数えます。返却例と `seed_data.json` の読み込み方は[③・④の受け渡し](ai_backend_handoff.md)を参照してください。
+[PR #14 の投稿API](https://github.com/h-shimoto/horizon_CircleBattleStage/pull/14) は、FastAPI の起動時に `load_model()` でモデルを準備します。2人が同時に投稿しても互いの投稿を見落としにくくするため、**自分の投稿を保存してから他の人の投稿を読みます**。
+
+1. ④の `analyze_post(load_model(), text)` で新しい本文のタグと384次元のベクトルを取得します。
+2. ③が分析結果を本文と一緒に Firestore に保存し、他の部員の過去投稿を読みます。
+3. ④の `find_candidates(new_post, other_posts, threshold=DEMO_THRESHOLD)` で、基準値以上の候補を部員ごとに1件ずつ、類似度順で取得します。共通タグが空の人も対象です。
+4. ③が既存ペアを確認し、今回の投稿で新たに作るペアを最大5人分に絞ります。
+
+ローカルデモの `--load ... --text ...` では、分析と候補抽出をまとめて行う `analyze_and_match()` を使います。Firestore には接続しません。引数・戻り値の例と初期データの読み込み方は[③・④の受け渡し](ai_backend_handoff.md)を参照してください。
 
 ## 辞書の変更と検証
 
@@ -81,5 +86,6 @@ python -B check_demo_candidates.py
 
 ## ④の作業ルール
 
+- ③が直接使う `load_model`、`analyze_post`、`find_candidates`、`DEMO_THRESHOLD` の名前や関数の引数・戻り値を変更する場合は、事前に③と相談します。
 - 編集対象は④の担当ファイルに限定します。マージで取り込んだファイルを含め、他の担当者のファイルや担当が不明なファイルを変更する場合は、事前に依頼者の許可を取ります。
 - 他の担当者に変更をお願いしたい場合は、対象ファイル、変更内容、理由を④の引き継ぎ文書と作業報告に明記します。
