@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import FastAPI,HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists   # create() で「もうある」ときに起きるエラー
@@ -61,6 +61,12 @@ class LikeRequest(BaseModel):     # 返事として受け取る形
 
 class LikeResponse(BaseModel):
     like_id: str
+
+
+class Match(BaseModel):
+    name: str
+    contact: str
+
 
 @app.get("/")
 def health():
@@ -202,3 +208,32 @@ def create_like(body: LikeRequest):
     except AlreadyExists:
         raise HTTPException(status_code=409, detail="すでに返事をしています")
     return {"like_id": like_id}
+
+
+@app.get("/matches", response_model=list[Match])
+def get_matches(user_id: str = Query(pattern=r"^[^/]+$")):
+    users = db.collection("users")
+    if not users.document(user_id).get().exists:
+        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+
+    # 送った「話してみたい」と受け取った「話してみたい」に共通する相手だけが成立。
+    likes = db.collection("likes")
+
+    def liked_ids(my_field: str, other_field: str) -> set[str]:
+        replies = likes.where(filter=firestore.FieldFilter(my_field, "==", user_id))
+        ids = set()
+        for doc in replies.stream():
+            reply = doc.to_dict()
+            other_id = reply.get(other_field)
+            if reply.get("answer") == "like" and other_id and other_id != user_id:
+                ids.add(other_id)
+        return ids
+
+    sent = liked_ids("from_user_id", "to_user_id")
+    received = liked_ids("to_user_id", "from_user_id")
+    result = []
+    for other_id in sorted(sent & received):
+        other = users.document(other_id).get().to_dict()
+        if other and other.get("name") and other.get("contact"):
+            result.append(Match(name=other["name"], contact=other["contact"]))
+    return result

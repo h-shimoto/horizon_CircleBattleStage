@@ -62,7 +62,6 @@ export async function saveReply(from: string, to: string, answer: Reply) {
   return 'saved'
 }
 
-// F8-1 のURL・返却形式はバックエンド実装時に照合する。
 export async function fetchMatches(userId: string, signal: AbortSignal): Promise<Match[]> {
   const rows = await getList('/matches', userId, signal)
   return rows.map(row => {
