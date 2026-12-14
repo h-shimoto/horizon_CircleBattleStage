@@ -62,6 +62,12 @@ class LikeRequest(BaseModel):     # 返事として受け取る形
 class LikeResponse(BaseModel):
     like_id: str
 
+
+class Match(BaseModel):           # マッチ一覧に返す1人分
+    user_id: str
+    name: str
+    contact: str                  # 連絡先（マッチが成立した相手にだけ見せる）
+
 @app.get("/")
 def health():
     return{"status":"ok"}
@@ -202,3 +208,49 @@ def create_like(body: LikeRequest):
     except AlreadyExists:
         raise HTTPException(status_code=409, detail="すでに返事をしています")
     return {"like_id": like_id}
+
+
+def is_matched(user_a: str, user_b: str) -> bool:
+    """F7：2人がお互いに「話してみたい」（like）を選んでいれば True"""
+    # 「A→B」と「B→A」の2つの向きを、同じ処理で順番に確かめる
+    for from_id, to_id in [(user_a, user_b), (user_b, user_a)]:
+        like_doc = db.collection("likes").document(f"{from_id}_{to_id}").get()
+        # 返事がない、または like 以外（pass や、answer が欠けた古いデータ）なら、その時点で不成立
+        if not like_doc.exists or like_doc.to_dict().get("answer") != "like":
+            return False
+    return True   # 2つの向きがどちらも like だったときだけ、ここまで来る
+
+
+@app.get("/matches", response_model=list[Match])
+def get_matches(user_id: str):
+    # 1. 操作中のユーザーがいるか確かめる
+    if not db.collection("users").document(user_id).get().exists:
+        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+
+    # 2. 自分が返事をした相手を取り出す（like も pass も。成立かどうかは次で確かめる）
+    my_likes = db.collection("likes").where(
+        filter=firestore.FieldFilter("from_user_id", "==", user_id)
+    ).stream()
+
+    result = []
+    for doc in my_likes:
+        other = doc.to_dict().get("to_user_id")
+        if other is None:
+            continue                      # 項目が欠けた古いデータは飛ばす
+
+        # 3. マッチが成立していない相手は除く（F7）
+        if not is_matched(user_id, other):
+            continue
+
+        # 4. 相手の名前と連絡先を users から取ってくる
+        other_doc = db.collection("users").document(other).get()
+        if not other_doc.exists:
+            continue
+        other_user = other_doc.to_dict()
+        result.append({
+            "user_id": other,
+            "name": other_user["name"],
+            "contact": other_user.get("contact", ""),   # 連絡先がない人（確認用ユーザー）は空にする
+        })
+
+    return result
