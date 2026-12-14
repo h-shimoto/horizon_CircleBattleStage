@@ -5,11 +5,14 @@ from typing import Literal
 from fastapi import FastAPI,HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from firebase_admin import firestore
+from google.api_core.exceptions import AlreadyExists   # create() で「もうある」ときに起きるエラー
 from pydantic import BaseModel ,Field
 
 from candidate_store import make_pair_id, save_candidates
 from db import db
-from matching_logic import analyze_and_match, load_model   # ④（橋本さん）の本物のAI
+# ④（橋本さん）の本物のAI。
+# 「分析する」と「候補を探す」を別々に呼べるように、2つの関数を使う（投稿を先に保存するため）
+from matching_logic import DEMO_THRESHOLD, analyze_post, find_candidates, load_model
 
 
 @asynccontextmanager
@@ -82,7 +85,22 @@ def create_post(body: PostRequest):
     if not user_doc.exists:
         raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
     
-    # 2. 他の人の過去の投稿を読む
+    # 2. ④に本文を渡して、tags と vector を受け取る（分析だけ。候補探しはあとで）
+    analysis = analyze_post(load_model(), body.text)
+
+    # 3. 先に posts に保存する（IDはFirestoreの自動ID）
+    #    2人が同時に投稿しても、あとから過去の投稿を読んだほうには、
+    #    もう一方の投稿が必ず見える。だから「読む」より先に「保存する」。
+    new_post = {
+        "user_id": body.user_id,
+        "text": body.text,
+        "tags": analysis["tags"],
+        "vector": [float(x) for x in analysis["vector"]],   # 普通の数値のリストにする
+        "created_at": datetime.now(timezone.utc),           # 今の時刻（世界標準時）
+    }
+    _, post_ref = db.collection("posts").add(new_post)
+
+    # 4. 他の人の過去の投稿を読む
     other_posts = []
     for doc in db.collection("posts").stream():
         data = doc.to_dict()
@@ -90,34 +108,28 @@ def create_post(body: PostRequest):
         post_user_id = data.get("user_id")
         tags = data.get("tags")
         vector = data.get("vector")
+        text = data.get("text")
+        created_at = data.get("created_at")
 
-        # 項目が欠けた投稿（コンソールで手で作ったものなど）は、エラーで止まらないように飛ばす
-        if post_user_id is None or tags is None or vector is None:
+        # 項目が欠けた投稿（コンソールで手で作ったものなど）は、エラーで止まらないように飛ばす。
+        # text と created_at は、候補ペアに相手の投稿として書き写すので、これも欠けていたら飛ばす
+        if None in (post_user_id, tags, vector, text, created_at):
             print("項目が欠けた投稿を飛ばしました:", doc.id)   # 本文は出さず、IDだけ出す
             continue
         if post_user_id == body.user_id:
-            continue                      # 本人の投稿は比べないので飛ばす
+            continue                      # 本人の投稿（今保存したものも含む）は比べないので飛ばす
         other_posts.append({
             "post_id": doc.id,
             "user_id": post_user_id,
             "tags": tags,
             "vector": vector,
         })
-    # 3. ④に渡して、tags と vector を受け取る
-    result = analyze_and_match(body.user_id, body.text, other_posts)
 
-    # 4. posts に保存する（IDはFirestoreの自動ID）
-    new_post = {
-        "user_id": body.user_id,
-        "text": body.text,
-        "tags": result["tags"],
-        "vector": [float(x) for x in result["vector"]],   # 普通の数値のリストにする
-        "created_at": datetime.now(timezone.utc),         # 今の時刻（世界標準時）
-    }
-    _, post_ref = db.collection("posts").add(new_post)
+    # 5. ④に渡して、似ている人（基準値以上）を類似度の高い順に受け取る
+    candidates = find_candidates(new_post, other_posts, threshold=DEMO_THRESHOLD)
 
-    # 5・6. 候補を絞って candidates に保存する（F4-3・F4-2）
-    log = save_candidates(post_ref.id, new_post, result["candidates"])
+    # 6・7. 候補を絞って candidates に保存する（F4-3・F4-2）
+    log = save_candidates(post_ref.id, new_post, candidates)
 
     return {"post_id": post_ref.id}
 
@@ -171,17 +183,22 @@ def create_like(body: LikeRequest):
     if not db.collection("candidates").document(pair_id).get().exists:
         raise HTTPException(status_code=404, detail="候補のペアが見つかりません")
 
-    # 2. 同じ相手への2回目の返事は受け付けない
+    # 2. 同じ相手への2回目の返事は受け付けない（ふつうの2回目は、ここですぐ断る）
     like_id = f"{body.from_user_id}_{body.to_user_id}"
     like_ref = db.collection("likes").document(like_id)
     if like_ref.get().exists:
         raise HTTPException(status_code=409, detail="すでに返事をしています")
 
     # 3. likes に保存する（IDは「自分のID_相手のID」）
-    like_ref.set({
-        "from_user_id": body.from_user_id,
-        "to_user_id": body.to_user_id,
-        "answer": body.answer,
-        "created_at": datetime.now(timezone.utc),
-    })
+    #    create() は「まだないときだけ作る」。同時に2回届いても、
+    #    Firestore が2つ目を断る（AlreadyExists）ので、二重に保存されない
+    try:
+        like_ref.create({
+            "from_user_id": body.from_user_id,
+            "to_user_id": body.to_user_id,
+            "answer": body.answer,
+            "created_at": datetime.now(timezone.utc),
+        })
+    except AlreadyExists:
+        raise HTTPException(status_code=409, detail="すでに返事をしています")
     return {"like_id": like_id}
