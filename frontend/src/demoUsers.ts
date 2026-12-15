@@ -4,7 +4,7 @@ export interface Member {
   grade: string
   post?: string
   postedAt?: string
-  discord?: string
+  contact?: string
 }
 
 export const demoUsers: Member[] = [
@@ -14,7 +14,7 @@ export const demoUsers: Member[] = [
     grade: '1回生',
     post: '部室の予約をスマホからできるようにしたい。',
     postedAt: '昨日の投稿',
-    discord: 'riku_demo',
+    contact: 'riku_demo',
   },
   {
     id: 'demo-b',
@@ -22,6 +22,6 @@ export const demoUsers: Member[] = [
     grade: '2回生',
     post: '空き時間を確認して、利用枠を取れるアプリを作ってみたい',
     postedAt: '2か月前の投稿',
-    discord: 'aoi_demo',
+    contact: 'aoi_demo',
   },
 ]
