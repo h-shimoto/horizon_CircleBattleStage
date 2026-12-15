@@ -106,9 +106,14 @@ def create_post(body: PostRequest):
         raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
     
     # 2. ④に本文を渡して、tags と vector を受け取る（分析だけ。候補探しはあとで）
-    analysis = analyze_post(load_model(), body.text)
+    #    ④は、おかしなベクトルができたとき ValueError（値がおかしいというエラー）を出す。
+    #    そのときは投稿を保存せずに 500 を返す（12/15 ゆうきから依頼）
+    try:
+        analysis = analyze_post(load_model(), body.text)
+    except ValueError:
+        raise HTTPException(status_code=500, detail="投稿の分析に失敗しました")
 
-    # 2-2. AIの答え（vector）が正しい形か、保存する前に確かめる。
+    # 2-2. AIの答え（vector）が正しい形か、保存する前に確かめる（④側でも確かめるが、念のため③でも確かめる）。
     #      おかしな vector を保存すると、保存したあとの候補探しでエラーになり、
     #      「エラーなのに投稿だけ残る」状態になるので、ここで止める
     if not is_valid_vector(analysis["vector"]):

@@ -23,14 +23,16 @@ def recent_passed_tags(passed_tags: dict, now: datetime) -> set[str]:
     return {tag for tag, passed_at in passed_tags.items() if passed_at > limit}
 
 
-def decide(pair: dict | None, answers: list, new_tags: list[str], similarity: float, now: datetime) -> str:
+def decide(pair: dict | None, answers: list, new_tags: list[str], similarity: float, now: datetime,
+           last_pass_at: datetime | None = None) -> str:
     """すでにあるペアと返事を見て、どうするかを決める（F4-3・F4-4）。
 
     渡すもの
-      pair       : 今のペアの中身（まだペアがなければ None）
-      answers    : 2人の返事。1人分は "like"・"pass"・None（まだ返事していない）
-      new_tags   : 新しい投稿での共通タグ
-      similarity : 新しい投稿での似ている度合い
+      pair         : 今のペアの中身（まだペアがなければ None）
+      answers      : 2人の返事。1人分は "like"・"pass"・None（まだ返事していない）
+      new_tags     : 新しい投稿での共通タグ
+      similarity   : 新しい投稿での似ている度合い
+      last_pass_at : いちばん新しい pass の日時（pass がなければ None）
     返すもの（どれか1つ）
       "new"        : 新しくペアを作る
       "resurface"  : 出し直す（2人の返事を消して、新しい投稿の内容にする）
@@ -46,8 +48,12 @@ def decide(pair: dict | None, answers: list, new_tags: list[str], similarity: fl
 
     # 2. だれかが pass している → 新しい話題なら出し直す（F4-4）
     if "pass" in answers:
-        # ② 新しい共通タグが空なら出さない
+        # ② 新しい共通タグが空なら、最後の pass から7日たっているときだけ出し直す
+        #    （7日たてば pass の記録を全部忘れて、初めてのペアと同じ扱いにする。12/15 ゆうきと決めた）
         if not new_tags:
+            limit = now - timedelta(days=PASS_MEMORY_DAYS)
+            if last_pass_at is not None and last_pass_at <= limit:
+                return "resurface"
             return "skip_no_tags"
         # ①③ 覚えている pass したタグにないタグが1つでもあれば、出し直す
         passed = recent_passed_tags(pair.get("passed_tags", {}), now)
@@ -67,7 +73,7 @@ def decide(pair: dict | None, answers: list, new_tags: list[str], similarity: fl
 
 SKIP_MESSAGES = {
     "skip_matched": "そのまま（マッチ成立）",
-    "skip_no_tags": "そのまま（pass 済みで、新しい共通タグがない）",
+    "skip_no_tags": "そのまま（共通タグがなく、pass から7日たっていない）",
     "skip_same_tags": "そのまま（pass したタグと同じ話題）",
     "skip_waiting": "そのまま（片方が like して、相手の返事待ち）",
     "skip_not_higher": "そのまま（似ている度合いが上がっていない）",
@@ -93,12 +99,22 @@ def save_one_pair(transaction, me, other, new_post_id, new_post, cand, other_dat
     pair_doc = pair_ref.get(transaction=transaction)
     pair = pair_doc.to_dict() if pair_doc.exists else None
     answers = []
+    last_pass_at = None   # いちばん新しい pass の日時
     for ref in like_refs:
         like_doc = ref.get(transaction=transaction)
-        answers.append(like_doc.to_dict().get("answer") if like_doc.exists else None)
+        if not like_doc.exists:
+            answers.append(None)
+            continue
+        like = like_doc.to_dict()
+        answers.append(like.get("answer"))
+        if like.get("answer") == "pass":
+            # 日時が欠けた古いデータは「今」pass したことにする（すぐには出し直さない、安全なほう）
+            passed_at = like.get("created_at") or now
+            if last_pass_at is None or passed_at > last_pass_at:
+                last_pass_at = passed_at
 
     # 2. どうするか決める
-    action = decide(pair, answers, cand["common_tags"], float(cand["similarity"]), now)
+    action = decide(pair, answers, cand["common_tags"], float(cand["similarity"]), now, last_pass_at)
     if action in ("new", "resurface") and not can_add_new:
         return "skip_limit"   # 新しく画面に出る人は、1回の投稿で上限まで
     if action not in ("new", "resurface", "update"):
