@@ -1,8 +1,9 @@
+import math
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import FastAPI,HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists   # create() で「もうある」ときに起きるエラー
@@ -62,6 +63,25 @@ class LikeRequest(BaseModel):     # 返事として受け取る形
 class LikeResponse(BaseModel):
     like_id: str
 
+
+class Match(BaseModel):           # マッチ一覧に返す1人分
+    user_id: str
+    name: str
+    contact: str                  # 連絡先（マッチが成立した相手にだけ見せる）
+
+def is_valid_vector(vector) -> bool:
+    """AIが作った vector が、比べるのに使える形なら True"""
+    # 384個の数でなければだめ（multilingual-e5-small の出力の数）
+    if not isinstance(vector, list) or len(vector) != 384:
+        return False
+    for x in vector:
+        # True/False は数として扱わない。数でないもの、NaN（数でない値）、無限大はだめ
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x):
+            return False
+    # 全部0だと「向き」がないので、似ている度合いを計算できない
+    return any(x != 0 for x in vector)
+
+
 @app.get("/")
 def health():
     return{"status":"ok"}
@@ -87,6 +107,12 @@ def create_post(body: PostRequest):
     
     # 2. ④に本文を渡して、tags と vector を受け取る（分析だけ。候補探しはあとで）
     analysis = analyze_post(load_model(), body.text)
+
+    # 2-2. AIの答え（vector）が正しい形か、保存する前に確かめる。
+    #      おかしな vector を保存すると、保存したあとの候補探しでエラーになり、
+    #      「エラーなのに投稿だけ残る」状態になるので、ここで止める
+    if not is_valid_vector(analysis["vector"]):
+        raise HTTPException(status_code=500, detail="投稿の分析に失敗しました")
 
     # 3. 先に posts に保存する（IDはFirestoreの自動ID）
     #    2人が同時に投稿しても、あとから過去の投稿を読んだほうには、
@@ -202,3 +228,53 @@ def create_like(body: LikeRequest):
     except AlreadyExists:
         raise HTTPException(status_code=409, detail="すでに返事をしています")
     return {"like_id": like_id}
+
+
+def is_matched(user_a: str, user_b: str) -> bool:
+    """F7：2人がお互いに「話してみたい」（like）を選んでいれば True"""
+    # 「A→B」と「B→A」の2つの向きを、同じ処理で順番に確かめる
+    for from_id, to_id in [(user_a, user_b), (user_b, user_a)]:
+        like_doc = db.collection("likes").document(f"{from_id}_{to_id}").get()
+        # 返事がない、または like 以外（pass や、answer が欠けた古いデータ）なら、その時点で不成立
+        if not like_doc.exists or like_doc.to_dict().get("answer") != "like":
+            return False
+    return True   # 2つの向きがどちらも like だったときだけ、ここまで来る
+
+
+@app.get("/matches", response_model=list[Match])
+def get_matches(user_id: str = Query(pattern=r"^[^/]+$")):
+    # user_id に「/」が入っていたら 422 で断る（Firestore のIDに「/」は使えないため。りゅうとの版から取り入れた）
+    # 1. 操作中のユーザーがいるか確かめる
+    if not db.collection("users").document(user_id).get().exists:
+        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+
+    # 2. 自分が返事をした相手を取り出す（like も pass も。成立かどうかは次で確かめる）
+    my_likes = db.collection("likes").where(
+        filter=firestore.FieldFilter("from_user_id", "==", user_id)
+    ).stream()
+
+    result = []
+    for doc in my_likes:
+        other = doc.to_dict().get("to_user_id")
+        if other is None:
+            continue                      # 項目が欠けた古いデータは飛ばす
+
+        # 3. マッチが成立していない相手は除く（F7）
+        if not is_matched(user_id, other):
+            continue
+
+        # 4. 相手の名前と連絡先を users から取ってくる
+        other_doc = db.collection("users").document(other).get()
+        if not other_doc.exists:
+            continue
+        other_user = other_doc.to_dict()
+        # 名前か連絡先がない人は出さない（画面は連絡先が空だとエラーにするため。りゅうとの版から取り入れた）
+        if not other_user.get("name") or not other_user.get("contact"):
+            continue
+        result.append({
+            "user_id": other,
+            "name": other_user["name"],
+            "contact": other_user["contact"],
+        })
+
+    return result
