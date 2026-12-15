@@ -9,7 +9,7 @@ from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists   # create() で「もうある」ときに起きるエラー
 from pydantic import BaseModel ,Field
 
-from candidate_store import make_pair_id, save_candidates
+from candidate_store import make_pair_id, remember_passed_tags, save_candidates
 from db import db
 # ④（橋本さん）の本物のAI。
 # 「分析する」と「候補を探す」を別々に呼べるように、2つの関数を使う（投稿を先に保存するため）
@@ -218,15 +218,21 @@ def create_like(body: LikeRequest):
     # 3. likes に保存する（IDは「自分のID_相手のID」）
     #    create() は「まだないときだけ作る」。同時に2回届いても、
     #    Firestore が2つ目を断る（AlreadyExists）ので、二重に保存されない
+    now = datetime.now(timezone.utc)
     try:
         like_ref.create({
             "from_user_id": body.from_user_id,
             "to_user_id": body.to_user_id,
             "answer": body.answer,
-            "created_at": datetime.now(timezone.utc),
+            "created_at": now,
         })
     except AlreadyExists:
         raise HTTPException(status_code=409, detail="すでに返事をしています")
+
+    # 4. pass なら、そのペアの今の共通タグを「pass したタグ」として覚える（F4-4）。
+    #    あとで新しい投稿をしたとき、覚えていないタグで一致すれば、候補に出し直す
+    if body.answer == "pass":
+        remember_passed_tags(pair_id, now)
     return {"like_id": like_id}
 
 
