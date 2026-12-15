@@ -103,9 +103,14 @@ def find_problems(data) -> list[str]:
         elif not all(is_number(x) for x in vector) or not any(x != 0 for x in vector):
             problems.append(f"{where} の vector に数でない値があるか、全部0")
         try:
-            datetime.fromisoformat(post.get("created_at"))
+            created_at = datetime.fromisoformat(post.get("created_at"))
         except (TypeError, ValueError):
             problems.append(f"{where} の created_at が日時として読めない")
+        else:
+            # タイムゾーン（+09:00 など）がない日時は、日本時間か世界標準時か分からない。
+            # また、ある日時とない日時は比べられず、並べ替えでエラーになる（12/16 PR #17 のレビュー）
+            if created_at.tzinfo is None:
+                problems.append(f"{where} の created_at にタイムゾーン（+09:00 など）がない")
     return problems
 
 
@@ -129,6 +134,13 @@ def load_seed() -> tuple[dict, list[dict]]:
         post = dict(post)   # 元のデータを書き換えないように写しを作る
         post["created_at"] = datetime.fromisoformat(post["created_at"])
         posts.append(post)
+
+    # 古い順に並べ替える（本番で投稿が届く順番を、まねするため）。
+    # 全部消す前にここで済ませておき、万一並べ替えでエラーになっても、何も消さずに止まるようにする
+    try:
+        posts.sort(key=lambda p: p["created_at"])
+    except TypeError as e:
+        raise ValueError(f"投稿を日時の順に並べ替えられない（{e}）")
     return users, posts
 
 
@@ -143,9 +155,9 @@ def insert_seed(users: dict, posts: list[dict]) -> None:
         })
     print(f"users: {len(users)}件 入れました")
 
-    # 2. 投稿：古い順に入れる（本番で投稿が届く順番を、まねするため）
+    # 2. 投稿：古い順に入れる（並べ替えは load_seed で、消す前に済ませてある）
     saved_posts = []   # ここまでに入れた投稿（④に渡す形）
-    for post in sorted(posts, key=lambda p: p["created_at"]):
+    for post in posts:
         new_post = {
             "user_id": post["user_id"],
             "text": post["text"],
