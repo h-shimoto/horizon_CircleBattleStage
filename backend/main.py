@@ -9,7 +9,7 @@ from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists   # create() で「もうある」ときに起きるエラー
 from pydantic import BaseModel ,Field
 
-from candidate_store import make_pair_id, save_candidates
+from candidate_store import save_answer, save_candidates
 from db import db
 # ④（橋本さん）の本物のAI。
 # 「分析する」と「候補を探す」を別々に呼べるように、2つの関数を使う（投稿を先に保存するため）
@@ -106,9 +106,14 @@ def create_post(body: PostRequest):
         raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
     
     # 2. ④に本文を渡して、tags と vector を受け取る（分析だけ。候補探しはあとで）
-    analysis = analyze_post(load_model(), body.text)
+    #    ④は、おかしなベクトルができたとき ValueError（値がおかしいというエラー）を出す。
+    #    そのときは投稿を保存せずに 500 を返す（12/15 ゆうきから依頼）
+    try:
+        analysis = analyze_post(load_model(), body.text)
+    except ValueError:
+        raise HTTPException(status_code=500, detail="投稿の分析に失敗しました")
 
-    # 2-2. AIの答え（vector）が正しい形か、保存する前に確かめる。
+    # 2-2. AIの答え（vector）が正しい形か、保存する前に確かめる（④側でも確かめるが、念のため③でも確かめる）。
     #      おかしな vector を保存すると、保存したあとの候補探しでエラーになり、
     #      「エラーなのに投稿だけ残る」状態になるので、ここで止める
     if not is_valid_vector(analysis["vector"]):
@@ -204,28 +209,21 @@ def get_candidates(user_id: str):
 
 @app.post("/likes", status_code=201, response_model=LikeResponse)
 def create_like(body: LikeRequest):
-    # 1. 候補のペアか確かめる（候補になっていない相手には返事できない）
-    pair_id = make_pair_id(body.from_user_id, body.to_user_id)
-    if not db.collection("candidates").document(pair_id).get().exists:
-        raise HTTPException(status_code=404, detail="候補のペアが見つかりません")
-
-    # 2. 同じ相手への2回目の返事は受け付けない（ふつうの2回目は、ここですぐ断る）
+    # 1つのトランザクションで、次をまとめて行う（candidate_store.save_answer）
+    #   1. 候補のペアか確かめる（候補になっていない相手には返事できない）
+    #   2. 同じ相手への2回目の返事でないか確かめる
+    #   3. likes に保存する（IDは「自分のID_相手のID」）
+    #   4. pass なら、そのペアの今の共通タグを「pass したタグ」として覚える（F4-4）
+    #   同時に2回届いても、Firestore が片方をやり直させるので、二重には保存されない
     like_id = f"{body.from_user_id}_{body.to_user_id}"
-    like_ref = db.collection("likes").document(like_id)
-    if like_ref.get().exists:
-        raise HTTPException(status_code=409, detail="すでに返事をしています")
-
-    # 3. likes に保存する（IDは「自分のID_相手のID」）
-    #    create() は「まだないときだけ作る」。同時に2回届いても、
-    #    Firestore が2つ目を断る（AlreadyExists）ので、二重に保存されない
     try:
-        like_ref.create({
-            "from_user_id": body.from_user_id,
-            "to_user_id": body.to_user_id,
-            "answer": body.answer,
-            "created_at": datetime.now(timezone.utc),
-        })
+        result = save_answer(body.from_user_id, body.to_user_id, body.answer, datetime.now(timezone.utc))
     except AlreadyExists:
+        result = "already"   # 念のため：保存の瞬間に「もうある」と言われたときも2回目として扱う
+
+    if result == "no_pair":
+        raise HTTPException(status_code=404, detail="候補のペアが見つかりません")
+    if result == "already":
         raise HTTPException(status_code=409, detail="すでに返事をしています")
     return {"like_id": like_id}
 
