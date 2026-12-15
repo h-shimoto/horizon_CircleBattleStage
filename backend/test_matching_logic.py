@@ -124,13 +124,30 @@ class MatchingTests(unittest.TestCase):
     def test_post_analysis(self):
         # モデルに渡した文字列と、保存用に返したタグ・ベクトルを確認する。
         model = Mock()
-        model.encode.return_value = np.ones(384)
+        # 一部が0でも正常。保存用の値は長さ1に変換せず、そのまま返す。
+        vector = [3.0, -4.0] + [0.0] * 382
+        model.encode.return_value = np.array(vector, dtype=np.float32)
         text = "PYTHONとパイソンでDiscordの通知ボットを作る"
         result = analyze_post(model, text)
         model.encode.assert_called_once_with(f"query: {text}", convert_to_numpy=True)
         self.assertEqual(result["tags"], ["python", "Discord", "Bot開発", "自動化"])
-        self.assertEqual(result["vector"], [1.0] * 384)
+        self.assertEqual(result["vector"], vector)
         self.assertEqual(extract_tags("散歩したい"), [])
+
+    def test_post_analysis_rejects_invalid_vectors_before_save(self):
+        # ③は候補検索の前に投稿を保存するため、分析だけで異常を検出する必要がある。
+        model = Mock()
+        invalid = {
+            "次元不足": np.ones(383),
+            "全要素が0": np.zeros(384),
+            "NaN": np.array([1.0] * 383 + [np.nan]),
+            "正の無限大": np.array([1.0] * 383 + [np.inf]),
+            "負の無限大": np.array([1.0] * 383 + [-np.inf]),
+        }
+        for case, vector in invalid.items():
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                model.encode.return_value = vector
+                analyze_post(model, "Discordの通知ボットを作りたい")
 
     def test_demo_tags(self):
         # 同じテーマの言い換え、表記ゆれ、混同しやすい別テーマを確認する。
