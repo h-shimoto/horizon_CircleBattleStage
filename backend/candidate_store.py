@@ -191,21 +191,44 @@ def save_candidates(new_post_id: str, new_post: dict, candidates: list[dict]) ->
     return log
 
 
-def remember_passed_tags(pair_id: str, now: datetime) -> None:
-    """pass されたとき、そのペアの今の共通タグを「pass したタグ」として覚える（F4-4 ③）。
+def save_answer_in_transaction(transaction, from_user_id, to_user_id, answer, now) -> str:
+    """返事を1件保存する。pass なら、同時にそのペアの共通タグを「pass したタグ」として覚える（F4-4）。
 
-    前に覚えたタグは消さずにためていく。同じタグなら日時を新しくする。
+    「返事の保存」と「タグの記録」を1つのトランザクションにまとめる。
+    別々にすると、その間に投稿が入ったとき「pass はあるのにタグを覚えていない」状態が見えて、
+    同じ話題なのに出し直してしまうため（PR #17 のレビューで直した）。
+    返すもの："ok"・"no_pair"（候補のペアがない）・"already"（もう返事している）
     """
-    pair_ref = db.collection("candidates").document(pair_id)
+    pair_ref = db.collection("candidates").document(make_pair_id(from_user_id, to_user_id))
+    like_ref = db.collection("likes").document(f"{from_user_id}_{to_user_id}")
 
-    def update(transaction):
-        pair_doc = pair_ref.get(transaction=transaction)
-        if not pair_doc.exists:
-            return
+    # 1. 読む（書く前に全部読む）
+    pair_doc = pair_ref.get(transaction=transaction)
+    if not pair_doc.exists:
+        return "no_pair"               # 候補になっていない相手には返事できない
+    if like_ref.get(transaction=transaction).exists:
+        return "already"               # 同じ相手への2回目の返事
+
+    # 2. 書く：返事を保存する（create は「まだないときだけ作る」）
+    transaction.create(like_ref, {
+        "from_user_id": from_user_id,
+        "to_user_id": to_user_id,
+        "answer": answer,
+        "created_at": now,
+    })
+
+    # 3. pass なら、今の共通タグを覚える。前に覚えたタグは消さずにためていき、同じタグなら日時を新しくする
+    if answer == "pass":
         pair = pair_doc.to_dict()
         passed = dict(pair.get("passed_tags", {}))
         for tag in pair.get("common_tags", []):   # 共通タグが空なら、何も覚えない（ルール②）
             passed[tag] = now
         transaction.update(pair_ref, {"passed_tags": passed})
+    return "ok"
 
-    firestore.transactional(update)(db.transaction())
+
+def save_answer(from_user_id: str, to_user_id: str, answer: str, now: datetime) -> str:
+    """save_answer_in_transaction をトランザクションで動かす。
+    2人が同時に同じ返事を送っても、Firestore がやり直させるので、2つ目は "already" になる"""
+    run = firestore.transactional(save_answer_in_transaction)
+    return run(db.transaction(), from_user_id, to_user_id, answer, now)

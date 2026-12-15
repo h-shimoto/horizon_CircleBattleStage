@@ -8,12 +8,14 @@
 使い方（backend フォルダで）
   python seed.py
   → 「yes」と打ったときだけ実行する。ほかの文字なら何もしないで終わる。
+  → 消す前に seed_data.json の中身を確かめる。おかしければ何も消さずに止まる。
 
 注意
   Firestore のデータが全部消えるので、実行する前に必ずチームに確認すること。
 """
 
 import json
+import math
 from datetime import datetime
 from pathlib import Path
 
@@ -38,14 +40,88 @@ def delete_all() -> None:
         print(f"{name}: {count}件 消しました")
 
 
-def load_seed() -> tuple[dict, list[dict]]:
-    """seed_data.json を読み、(部員の辞書, 投稿のリスト) を返す。
+def is_text(value) -> bool:
+    """空でない文字なら True"""
+    return isinstance(value, str) and value.strip() != ""
 
+
+def is_number(value) -> bool:
+    """普通の数（True/False・NaN・無限大は除く）なら True"""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def find_problems(data) -> list[str]:
+    """seed_data.json の中身を確かめて、おかしいところを文章のリストで返す（なければ空のリスト）。
+
+    全部消す前に呼ぶ。途中でエラーになって「消したのに入れ直せない」状態にならないようにするため
+    （PR #17 のレビューで足した）。
+    """
+    problems = []
+    if not isinstance(data, dict):
+        return ["ファイル全体が { } の形になっていない"]
+    users = data.get("users")
+    posts = data.get("posts")
+    if not isinstance(users, dict) or not users:
+        problems.append("users がない、または空")
+        users = {}
+    if not isinstance(posts, list) or not posts:
+        problems.append("posts がない、または空")
+        posts = []
+
+    # 部員：IDに「/」は使えない（Firestore の決まり）。名前・連絡先は文字、学年は整数
+    for user_id, user in users.items():
+        if not is_text(user_id) or "/" in user_id:
+            problems.append(f"users の ID「{user_id}」が使えない")
+        if not isinstance(user, dict):
+            problems.append(f"users[{user_id}] が {{ }} の形になっていない")
+            continue
+        if not is_text(user.get("name")):
+            problems.append(f"users[{user_id}] の name がない、または空")
+        grade = user.get("grade")
+        if not isinstance(grade, int) or isinstance(grade, bool):
+            problems.append(f"users[{user_id}] の grade が整数でない")
+        if not is_text(user.get("contact")):
+            problems.append(f"users[{user_id}] の contact がない、または空")
+
+    # 投稿：user_id は部員の中にいる。本文は空でない。tags は文字のリスト。
+    #       vector は384個の普通の数で、全部0ではない。created_at は日時として読める
+    for i, post in enumerate(posts, start=1):
+        where = f"posts の {i}件目"
+        if not isinstance(post, dict):
+            problems.append(f"{where} が {{ }} の形になっていない")
+            continue
+        if post.get("user_id") not in users:
+            problems.append(f"{where} の user_id「{post.get('user_id')}」が users にいない")
+        if not is_text(post.get("text")):
+            problems.append(f"{where} の text がない、または空")
+        tags = post.get("tags")
+        if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+            problems.append(f"{where} の tags が文字のリストでない")
+        vector = post.get("vector")
+        if not isinstance(vector, list) or len(vector) != 384:
+            problems.append(f"{where} の vector が384個の数でない")
+        elif not all(is_number(x) for x in vector) or not any(x != 0 for x in vector):
+            problems.append(f"{where} の vector に数でない値があるか、全部0")
+        try:
+            datetime.fromisoformat(post.get("created_at"))
+        except (TypeError, ValueError):
+            problems.append(f"{where} の created_at が日時として読めない")
+    return problems
+
+
+def load_seed() -> tuple[dict, list[dict]]:
+    """seed_data.json を読んで中身を確かめ、(部員の辞書, 投稿のリスト) を返す。
+
+    中身がおかしければ ValueError を出す（このときはまだ何も消していない）。
     投稿の created_at は文字列（例 "2026-10-05T12:00:00+09:00"）なので、
     Firestore に日時型で入るように datetime に直す。
     """
     with open(SEED_FILE, encoding="utf-8") as f:
         data = json.load(f)
+
+    problems = find_problems(data)
+    if problems:
+        raise ValueError("\n".join(problems))
 
     users = data["users"]   # {"u01": {"name", "grade", "contact"}, ...}
     posts = []
@@ -109,7 +185,13 @@ if __name__ == "__main__":
     if answer.strip() != "yes":
         print("やめました（何も変えていません）")
     else:
-        users, posts = load_seed()   # 先に読んでおく（ファイルが壊れていたら、消す前に止まる）
+        # 先に読んで中身を確かめる。おかしければ、何も消さずにここで止まる
+        try:
+            users, posts = load_seed()
+        except (OSError, json.JSONDecodeError, ValueError) as e:
+            print("seed_data.json に問題があるので、やめました（Firestore は何も変えていません）")
+            print(e)
+            raise SystemExit(1)
         delete_all()
         insert_seed(users, posts)
         print("--- 入れ直したあとの件数 ---")
