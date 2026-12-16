@@ -74,7 +74,7 @@ export default function App() {
 
   return (
     <main className="page-content">
-      <h1>Horizon Hub</h1>
+      <h1>Connect Hack</h1>
       <p role="status">
         {status === 'loading' && '部員一覧を読み込んでいます…'}
         {status === 'empty' && '登録されている部員がいません。'}
@@ -145,7 +145,7 @@ function Workspace({ initialUsers, demo }: { initialUsers: Member[], demo: boole
   return (
     <div className="app-layout">
       <aside className="sidebar">
-        <div className="brand"><Icon name="laptop" /><span>Horizon Hub</span></div>
+        <div className="brand"><Icon name="laptop" /><span>Connect Hack</span></div>
         <nav className="page-menu" aria-label="画面メニュー">
           {pages.map(item => (
             <button key={item.id} type="button" aria-current={item.id === page.id ? 'page' : undefined}
