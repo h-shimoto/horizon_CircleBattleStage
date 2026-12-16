@@ -1,4 +1,4 @@
-# Horizon Hub フロントエンド
+# Connect Hack フロントエンド
 
 React・TypeScript・Viteで作るチーム開発用のひな形です。
 
