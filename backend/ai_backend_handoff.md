@@ -1,55 +1,59 @@
 # ③バックエンド・④投稿分析の受け渡し
 
-③の投稿APIから呼ぶ④の関数は `matching_logic.analyze_and_match(new_user_id, new_text, other_posts)` です。④は新規投稿の分析結果と候補を返し、③がFirestoreへの保存と画面向けの本文取得を担当します。
+[`POST /posts`](https://github.com/h-shimoto/horizon_CircleBattleStage/blob/60200350301c1875abaab1863aae86c6ddef2689/backend/main.py#L101-L165) では、④の投稿分析と候補抽出の間に、③が Firestore への保存と読み込みを行います。2人が同時に投稿した場合でも、各自の投稿を先に保存しておけば、後から読み込む側は相手の投稿を比較できます。
 
-## ③への変更依頼（接続時）
+## 起動から投稿保存、候補抽出まで
 
-| ③の担当ファイル | お願いしたい変更 | 理由 |
+FastAPI の `lifespan` で、リクエストの受付前に `load_model()` を呼びます。投稿時にもう一度呼んでも同じプロセスでは準備済みのモデルを再利用します。初回のモデル取得にはインターネット接続が必要です。
+
+| 順番 | 担当と処理 | 受け渡すデータ |
 | --- | --- | --- |
-| `backend/main.py` | 投稿APIの仮関数を `from matching_logic import analyze_and_match, load_model` に切り替え、FastAPIの `lifespan` で受付前に `load_model()` を呼ぶ | ④の分析結果を取得し、ワーカーごとに一度だけモデルを準備するため |
-| `backend/main.py` | 過去投稿の `user_id`、`tags`、`vector` を取得する際は欠けた項目を `dict.get()` で受け取るか、その投稿を除外する | 直接参照すると④に渡す前に `KeyError` で投稿処理が止まるため |
-| `backend/README.md` | 起動時の読み込みを導入したら、初回のモデル取得にはネット接続が必要なことと、[④の動作確認手順](README_04_matching.md)へのリンクを追記する | APIの初回起動に時間がかかる理由と確認先を共有するため |
+| 1 | ④の `analyze_post(load_model(), text)` | 新規投稿の本文を受け取り、`tags`（文字列のリスト）と `vector`（384個の数値のリスト）を含む辞書を返す。ベクトル化の際に④が `query: ` を付ける |
+| 2 | ③が `is_valid_vector()` で再確認し、`new_post` を `posts` に保存 | `user_id`、`text`、`tags`、`vector`、`created_at` を保存し、Firestore が発行した投稿IDを控える |
+| 3 | ③が保存後に `posts` を読み、`other_posts` を作成 | 本人の投稿と上記5項目のいずれかが欠けた投稿を除外する。各要素はドキュメントIDを使った `post_id` と、保存済みの `user_id`、`tags`、`vector` を持つ辞書 |
+| 4 | ④の `find_candidates(new_post, other_posts, threshold=DEMO_THRESHOLD)` | 相手ごとに最も似た投稿を1件選び、基準値以上の候補を類似度順のリストで返す。該当者がいなければ `[]` |
+| 5 | ③が `save_candidates(post_ref.id, new_post, candidates)` を呼ぶ | 既存ペアと回答状況を確認して候補を保存する。投稿APIが画面に返すのは新規投稿の `post_id` |
 
-## 投稿時の呼び出し
+各候補の `user_id` と `post_id` は相手のIDと採用した過去投稿のIDです。`similarity` はコサイン類似度、`common_tags` は採用した投稿と新規投稿の共通タグです。投稿時期に制限はなく、共通タグが空でも基準値以上なら候補に含めます。
 
-④単体で `analyze_and_match()` を呼ぶと、最初の分析時にモデルを読み込みます。事前に `load_model()` を呼んでいる場合も、同じプロセスで読み込み済みのモデルを再利用します。
+基準値は [matching_logic.py](matching_logic.py) の `DEMO_THRESHOLD`（暫定値 `0.8725`）で管理します。③はこの定数を直接使います。④が定数名や `load_model`、`analyze_post`、`find_candidates` の名前・引数・戻り値を変更する場合は、先に③と相談します。
 
-| 引数 | 型 | ③が渡す値 |
-| --- | --- | --- |
-| `new_user_id` | `str` | 投稿者のユーザーID（例 `u01`） |
-| `new_text` | `str` | 新しい本文。④がベクトル化の際に `query: ` を付けます。 |
-| `other_posts` | `list[dict]` | 過去投稿ごとの `post_id`、`user_id`、`tags`、`vector`。投稿がなければ `[]`。 |
+### 不正な投稿の扱い
 
-③は `posts` のドキュメントの自動IDを `post_id` に入れ、残りの3項目は保存済みの値を渡します。③で投稿者本人を除外し、④でも同じユーザーIDを比較対象から外します。
-
-| 戻り値のキー | 内容 |
-| --- | --- |
-| `tags` | 新しい本文に付いたタグの文字列リスト |
-| `vector` | 新しい本文の384次元ベクトル。Pythonの `list[float]` として返します。 |
-| `candidates` | 類似度の高い順の候補リスト。該当者がいなければ `[]`。 |
-
-各候補の `user_id` は相手のID、`post_id` は相手の最も似た投稿のIDです。`similarity` はその投稿とのコサイン類似度、`common_tags` は両投稿に共通するタグです。投稿時期の制限はなく、共通タグが空でも暫定基準値 `0.8725` 以上なら候補です。④で判定済みなので、③で再度基準値を適用する必要はありません。
-
-④はID・タグ・ベクトルが不正な過去投稿だけを除外し、除外件数をログに残します。全件除外された場合も新しい投稿の分析結果と空の候補リストを返します。新しい投稿のベクトルが不正なら `ValueError` で処理を止めます。既存の投稿や候補ペアを④が削除することはありません。
+- **新規投稿**では、④の `embed_text()` が生成直後に384次元の数値配列か、長さが有限でゼロより大きいかを確認します。NaN・無限大・全要素が0のベクトルは `ValueError` になります。③は分析中の `ValueError` を捕捉した場合も、`is_valid_vector()` が失敗した場合も、投稿を保存せず HTTP 500「投稿の分析に失敗しました」を返します。
+- **過去投稿**では、④が本人の投稿を再度除き、ID・タグ・ベクトルが不正な投稿だけを飛ばして除外件数を記録します。既存データは削除しません。
 
 ## ローカルで試せる1組
 
-Python 3.13.3 の仮想環境で、リポジトリのルートから `cd backend` して実行します。例ではランの過去投稿を1件だけ準備します。実際の投稿時はFirestoreから読み戻したタグとベクトルを使います。
+Python 3.13.3 の仮想環境で `backend` に移動し、Python で次の例を実行します。Firestore の代わりにメモリ上の辞書を使います。投稿IDはこの例のために指定しています。
 
 ```python
-from matching_logic import analyze_and_match, analyze_post, load_model
+from matching_logic import DEMO_THRESHOLD, analyze_post, find_candidates, load_model
 
-# ローカルの例では、保存済みの過去投稿に相当するデータを用意する。
-saved = analyze_post(load_model(), "Discordで勉強会の開始を知らせるボットを作りたい。")
-other_posts = [{"post_id": "post_42", "user_id": "u02", **saved}]
+# API起動時に相当するモデルの準備と、ランの過去投稿の登録。
+model = load_model()
+saved = analyze_post(model, "Discordで勉強会の開始を知らせるボットを作りたい。")
+posts = {"post_42": {"user_id": "u02", **saved}}
 
-# ③がソラの新規投稿を受けたときの呼び出し。モデルの引数は不要。
-result = analyze_and_match("u01", "PythonでDiscordの通知ボットを作りたい。", other_posts)
-print(result["tags"], len(result["vector"]))
-print(result["candidates"])
+# ソラの本文を分析し、比較に必要な項目を先に保存する。
+analysis = analyze_post(load_model(), "PythonでDiscordの通知ボットを作りたい。")
+new_post = {"user_id": "u01", **analysis}
+posts["post_100"] = new_post
+
+# 保存後に本人以外の投稿を読み、保存済みのタグとベクトルを使う。
+other_posts = [
+    {"post_id": post_id, **post}
+    for post_id, post in posts.items()
+    if post["user_id"] != new_post["user_id"]
+]
+candidates = find_candidates(new_post, other_posts, threshold=DEMO_THRESHOLD)
+print(analysis["tags"], len(analysis["vector"]))
+print(candidates)
 ```
 
-新規投稿のタグは `["python", "Discord", "Bot開発", "自動化"]`、ベクトルは384要素です。`candidates` の出力例を示します。表示用に類似度を小数第4位に丸めています。
+[ローカルデモ](README_04_matching.md#ローカルデモの保存と再生) の `--text` では、保存を挟まずに `analyze_and_match(new_user_id, new_text, other_posts)` を呼びます。この一括関数は `tags`、`vector`、`candidates` を1つの辞書にまとめて返します。
+
+上の例で新規投稿のタグは `["python", "Discord", "Bot開発", "自動化"]`、ベクトルは384要素です。次の候補例では表示用に類似度を小数第4位に丸めています。
 
 ```json
 [{"user_id": "u02", "post_id": "post_42", "similarity": 0.9378, "common_tags": ["Discord", "Bot開発"]}]
@@ -57,19 +61,29 @@ print(result["candidates"])
 
 ## ③が保存する投稿と候補ペア
 
-- `posts` の項目は `user_id`、`text`、`tags`、`vector`、`created_at` です。新規投稿も自動IDを使い、候補の `post_id` と合わせて両方の本文を参照します。
-- `candidates` のドキュメントIDは2人のユーザーIDを並べ替えて連結し、どちらから投稿しても同じペアを参照します。
-- `likes` は方向別に `自分のID_相手のID` を使います。③が両方向を確認し、「話してみたい」「今回はパス」のどちらも回答済みとして扱います。
+- `candidates` のドキュメントIDは2人のユーザーIDを並べ替えて `_` でつなぎます。たとえばソラとランはどちらから投稿しても `u01_u02` です。
+- ③はペアに `user_ids`、`similarity`、`common_tags`、`posts` を保存します。ペア内の `posts` は各ユーザーIDをキーにして、その人の `post_id`、`text`、`created_at` を保持します。
+- `likes` のドキュメントIDは方向別に `自分のID_相手のID` を使います。③は「今回はパス」の返事と、その時点の共通タグごとのパス日時（ペアの `passed_tags`）を同じトランザクションで保存します。
 
-④は基準値以上の全員を渡し、③は1投稿につき新しく作るペアだけを最大5人まで数えます。
+④は基準値以上の全員を類似度順に渡します。③は[候補の保存処理](https://github.com/h-shimoto/horizon_CircleBattleStage/blob/60200350301c1875abaab1863aae86c6ddef2689/backend/candidate_store.py#L26-L191)で、**新規作成と再表示を合わせて1投稿につき最大5人**まで数えます。
 
-| 保存時の状態 | ③の処理 | 新規件数 |
+| 保存時の状態 | ③の処理 | 5人の上限に含めるか |
 | --- | --- | --- |
-| ペアがない | 類似度順に、新規5人に達するまで作成 | 作成時に1加算 |
-| 既存ペア・双方が未回答 | より似た投稿が来たときに採用投稿・スコア・共通タグを更新 | 加算なし |
-| 既存ペア・どちらかが回答済み | これまでの投稿・回答を保持 | 加算なし |
+| ペアがない | 新規作成 | 作成時に1人 |
+| どちらかがパス | 下記の条件を満たす場合だけ再表示 | 再表示時に1人 |
+| 双方が未回答 | 類似度が上がった場合だけ投稿・スコア・共通タグを更新 | 含めない |
+| 片方が「話してみたい」で相手は未回答、または双方が「話してみたい」 | ペアと返事を保持 | 含めない |
 
-④のテスト `test_six_eligible_members_reach_pair_check` は6人全員が順番に返るところまで確認します。③との接続時は、1位が回答済みの既存ペア、2〜6位が新規の例で、既存の投稿・回答が保たれ、新しいペアが5件増えることを確認します。
+たとえば、類似度1位がマッチ済みなら2〜6位の新規5人を保存できます。1位が再表示の対象なら、新規はあと4人です。④のテスト `test_six_eligible_members_reach_pair_check` では、③の判定前に6人全員を順番に返すことを確認します。
+
+### パスした相手を再表示する条件
+
+新しい投稿が基準値を満たしたときに、④が相手ごとに選んだ最も似ている1件の共通タグで判定します。7日経過しただけでは再表示しません。
+
+- 共通タグがある場合、直近7日間にそのペアでパスしていないタグが1つでもあれば再表示します。たとえば `React` だけをパスした翌日でも、`React` と `python` が共通なら再表示します。
+- 共通タグが空の場合、最後のパスから7日以上経過していれば再表示します。
+
+再表示時はペアの投稿を入れ替え、両者の返事を削除します。`passed_tags` は残りますが、再表示後に双方が未回答の間は類似度だけで更新するため、7日以内でも以前パスした話題に戻る場合があります。
 
 ## ③が受け取る初期データ
 
@@ -94,4 +108,12 @@ for post in data["posts"]:
 print(len(data["users"]), len(data["posts"]))  # 16 17
 ```
 
-③の `test_` データを片付けた後、初期データを投入します。ソラの新規投稿例は実演用に分けています。ローカル再生用の `demo_snapshot.json` にはこの1件と検証用IDも入ります。
+ソラの新規投稿例は実演用に分けています。ローカル再生用の `demo_snapshot.json` にはこの1件と検証用IDも入ります。
+
+### 初期データの投入とリセット
+
+**③の [`seed.py`](https://github.com/h-shimoto/horizon_CircleBattleStage/blob/60200350301c1875abaab1863aae86c6ddef2689/backend/seed.py) は、接続先の `likes`、`candidates`、`posts`、`users` の全ドキュメントを削除して入れ直します。** 実行前にデモ用の接続先と、データを消してよいタイミングをチームで確認してください。
+
+1. ③が `seed.py` を含む環境で、`backend` から `python seed.py` を実行します。`yes` 以外を入力すると何も変更せず終了します。
+2. `yes` を入力すると、削除前に部員と投稿の必須項目、ベクトル、タイムゾーン付きの日時などを検証し、投稿を古い順に並べます。読み込みや検証に失敗した場合は削除しません。
+3. 削除後、部員と投稿を登録し、保存済みベクトルを使って候補を作り直します。同梱のデータと基準値 `0.8725` での目安は、部員16人、投稿17件、候補19組、返事0件です。

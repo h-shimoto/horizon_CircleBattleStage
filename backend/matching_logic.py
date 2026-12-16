@@ -117,6 +117,8 @@ def embed_text(model: SentenceTransformer, text: str) -> list[float]:
     # モデルを取り違えた場合に、既存の投稿と比較できない次元の値を保存させない。
     if vector.shape != (384,):
         raise ValueError("モデルの出力は384次元のベクトルである必要があります")
+    # ③は候補検索より先に投稿を保存する。ここで比較可能か確認し、元の値を返す。
+    _validated_vector_and_norm(vector)
     return vector.tolist()
 
 
@@ -125,8 +127,8 @@ def analyze_post(model: SentenceTransformer, text: str) -> dict:
     return {"tags": extract_tags(text), "vector": embed_text(model, text)}
 
 
-def _unit_vector(values) -> np.ndarray:
-    """比較に使える数値かを確認し、向きを保ったまま長さを1にそろえる。"""
+def _validated_vector_and_norm(values) -> tuple[np.ndarray, float]:
+    """投稿の分析時と候補の比較時に同じ基準で検査し、ベクトルと長さを返す。"""
     # Firestoreのリストに混ざった文字列や真偽値を数値として扱わない。
     if isinstance(values, list) and not all(type(x) in (int, float) for x in values):
         raise ValueError("ベクトルの要素は数値にしてください")
@@ -134,9 +136,16 @@ def _unit_vector(values) -> np.ndarray:
     if vector.ndim != 1 or vector.dtype.kind not in "iuf":
         raise ValueError("ベクトルは一次元の数値配列にしてください")
     vector = vector.astype(float, copy=False)
+    # NaNや無限大を含むと長さも有限にならず、全要素が0だと向きが定まらない。
     length = np.linalg.norm(vector)
     if not np.isfinite(length) or length == 0:
         raise ValueError("長さが0または有限でないベクトルは比較できません")
+    return vector, length
+
+
+def _unit_vector(values) -> np.ndarray:
+    """類似度を計算するときだけ、向きを保ったまま長さを1にそろえる。"""
+    vector, length = _validated_vector_and_norm(values)
     return vector / length
 
 
