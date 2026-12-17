@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists   # create() で「もうある」ときに起きるエラー
-from pydantic import BaseModel ,Field
+from pydantic import BaseModel, Field, field_validator
 
 from candidate_store import save_answer, save_candidates
 from db import db
@@ -40,9 +40,29 @@ class PostRequest(BaseModel):     # 画面から受け取る形
     user_id: str
     text: str = Field(min_length=1)   # 1文字以上。空なら422
 
+    @field_validator("text")
+    @classmethod
+    def text_is_not_blank(cls, value: str) -> str:
+        # 空白（スペース・改行）だけの本文も、空と同じ扱いにして 422 にする。
+        # 空白だけの投稿が候補に入ると、画面が候補一覧ごとエラーにするため。
+        # 画面は空白を除いてから送るので、ふだんの使い方には影響しない
+        if not value.strip():
+            raise ValueError("本文が空白だけです")
+        return value
+
 
 class PostResponse(BaseModel):    # 画面に返す形
     post_id: str
+
+
+class PostItem(BaseModel):        # 投稿1件（候補の「自分の投稿」で使う）
+    post_id: str
+    text: str
+    created_at: datetime
+
+
+class MyPostItem(PostItem):       # 過去投稿一覧（GET /posts）に返す1件。タグも返す
+    tags: list[str]
 
 
 class Candidate(BaseModel):       # 候補画面に返す1人分
@@ -52,6 +72,7 @@ class Candidate(BaseModel):       # 候補画面に返す1人分
     common_tags: list[str]
     text: str                     # 相手のつぶやき
     created_at: datetime          # 相手のつぶやきの投稿日時
+    my_post: PostItem             # 候補になったきっかけの、自分のつぶやき（12/18 追加）
 
 
 class LikeRequest(BaseModel):     # 返事として受け取る形
@@ -80,6 +101,23 @@ def is_valid_vector(vector) -> bool:
             return False
     # 全部0だと「向き」がないので、似ている度合いを計算できない
     return any(x != 0 for x in vector)
+
+
+def complete_post(post) -> dict | None:
+    """ペアに書き写した投稿1件が、post_id・text・created_at の全部そろった形なら、その3つを返す。
+    1つでも欠けている（text が空白だけも含む）なら None を返す（12/18 追加）"""
+    if not isinstance(post, dict):
+        return None
+    post_id = post.get("post_id")
+    text = post.get("text")
+    created_at = post.get("created_at")
+    if not isinstance(post_id, str) or not post_id:
+        return None
+    if not isinstance(text, str) or not text.strip():
+        return None
+    if created_at is None:
+        return None
+    return {"post_id": post_id, "text": text, "created_at": created_at}
 
 
 @app.get("/")
@@ -181,28 +219,42 @@ def get_candidates(user_id: str):
         pair = doc.to_dict()
         other = [uid for uid in pair["user_ids"] if uid != user_id][0]   # 相手のID
 
-        # 3. 自分がもう返事した相手は除く（相手の返事は見ない）
-        if db.collection("likes").document(f"{user_id}_{other}").get().exists:
+        # 3. 2人の投稿のどれかの項目が欠けたペアは除く（12/18 追加）。
+        #    投稿の削除でできる「メモだけのペア」（posts がない）も、ここで除かれる。
+        #    画面は my_post の項目が1つでも欠けると候補一覧ごとエラーにするので、返す前に確かめる
+        posts = pair.get("posts") or {}
+        my_post = complete_post(posts.get(user_id))
+        other_post = complete_post(posts.get(other))
+        if my_post is None or other_post is None:
             continue
 
-        # 4. 相手の名前・学年を users から取ってくる
+        # 4. 自分がもう返事した相手は除く
+        if db.collection("likes").document(f"{user_id}_{other}").get().exists:
+            continue
+        # 5. 相手が自分を pass していたら除く（12/18 追加。D：パスされた側の画面からも消す）。
+        #    相手が like のときは今までどおり出す（相手の返事は分からないまま）
+        other_like = db.collection("likes").document(f"{other}_{user_id}").get()
+        if other_like.exists and other_like.to_dict().get("answer") == "pass":
+            continue
+
+        # 6. 相手の名前・学年を users から取ってくる
         other_doc = db.collection("users").document(other).get()
         if not other_doc.exists:
             continue
         other_user = other_doc.to_dict()
 
-        other_post = pair["posts"][other]
         result.append({
             "user_id": other,
             "name": other_user["name"],
             "grade": other_user["grade"],
-            "common_tags": pair["common_tags"],
+            "common_tags": pair.get("common_tags", []),
             "text": other_post["text"],
             "created_at": other_post["created_at"],
-            "similarity": pair["similarity"],    # 並べ替えにだけ使う（画面には返さない）
+            "my_post": my_post,                  # 自分の投稿（12/18 追加）
+            "similarity": pair.get("similarity", 0),   # 並べ替えにだけ使う（画面には返さない）
         })
 
-    # 5. 似ている順に並べる
+    # 7. 似ている順に並べる
     result.sort(key=lambda c: c["similarity"], reverse=True)
     return result
 
