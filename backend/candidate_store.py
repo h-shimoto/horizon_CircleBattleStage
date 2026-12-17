@@ -225,6 +225,12 @@ def save_answer_in_transaction(transaction, from_user_id, to_user_id, answer, no
         return "no_pair"               # メモだけのペア（投稿の削除で中身が消えた）にも返事できない（12/18 追加）
     if like_ref.get(transaction=transaction).exists:
         return "already"               # 同じ相手への2回目の返事
+    # 相手がもう自分を pass していたら、候補ではないので返事できない（12/18 レビュー②）。
+    # 候補一覧では相手が pass したペアを出さないが、古い画面から押されたときのため。
+    # 読んでから書くまでに相手の pass が届いたら、Firestore がこの処理をやり直させる
+    other_like = db.collection("likes").document(f"{to_user_id}_{from_user_id}").get(transaction=transaction)
+    if other_like.exists and other_like.to_dict().get("answer") == "pass":
+        return "no_pair"
 
     # 2. 書く：返事を保存する（create は「まだないときだけ作る」）
     transaction.create(like_ref, {

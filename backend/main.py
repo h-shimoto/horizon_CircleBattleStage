@@ -187,6 +187,8 @@ def create_post(body: PostRequest):
             continue
         if post_user_id == body.user_id:
             continue                      # 本人の投稿（今保存したものも含む）は比べないので飛ばす
+        if data.get("deleting"):
+            continue                      # 削除中の投稿は、候補探しに使わない（12/18 レビュー①）
         other_posts.append({
             "post_id": doc.id,
             "user_id": post_user_id,
@@ -247,14 +249,19 @@ def delete_post(post_id: str, user_id: str = Query(pattern=r"^[^/]+$")):
         # 画面のまちがいで他人の投稿を消さないための確認（ログインがないので、悪意のある操作は防げない）
         raise HTTPException(status_code=403, detail="本人の投稿だけ削除できます")
 
-    # 2. 先に投稿を消す。逆の順だと、そのすき間にほかの人が投稿したとき、
-    #    消す途中の投稿で新しいペアができてしまうため
-    post_ref.delete()
+    # 2. まず「削除中」の印をつける（投稿はまだ消さない）。
+    #    印のついた投稿は、ほかの人の候補探し（POST /posts）に使わないので、
+    #    片付けのすき間に、消す途中の投稿で新しいペアができることはない。
+    #    投稿は最後まで残るので、3 の途中でエラーが起きても、もう一度削除すればやり直せる（12/18 レビュー①）
+    post_ref.update({"deleting": True})
 
-    # 3. 消した投稿を使っている候補ペアを、1組ずつトランザクションで片付ける（candidate_store）
+    # 3. 消す投稿を使っている候補ペアを、1組ずつトランザクションで片付ける（candidate_store）
     log = clean_up_pairs_after_delete(user_id, post_id)
     for line in log:
         print("削除のあとの片付け:", line)
+
+    # 4. 片付けが全部終わってから、投稿を消す
+    post_ref.delete()
 
     return Response(status_code=204)   # 204 は「うまくいった。返す中身はない」
 
