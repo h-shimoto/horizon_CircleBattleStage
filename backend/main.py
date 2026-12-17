@@ -3,13 +3,13 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists   # create() で「もうある」ときに起きるエラー
 from pydantic import BaseModel, Field, field_validator
 
-from candidate_store import save_answer, save_candidates
+from candidate_store import clean_up_pairs_after_delete, save_answer, save_candidates
 from db import db
 # ④（橋本さん）の本物のAI。
 # 「分析する」と「候補を探す」を別々に呼べるように、2つの関数を使う（投稿を先に保存するため）
@@ -201,6 +201,62 @@ def create_post(body: PostRequest):
     log = save_candidates(post_ref.id, new_post, candidates)
 
     return {"post_id": post_ref.id}
+
+
+@app.get("/posts", response_model=list[MyPostItem])
+def get_posts(user_id: str = Query(pattern=r"^[^/]+$")):
+    """A：自分の過去の投稿を、新しい順に返す（12/18 追加）。vector は返さない"""
+    # user_id に「/」が入っていたら 422（Firestore のIDに「/」は使えないため。GET /matches と同じ）
+    # 1. ユーザーがいるか確かめる
+    if not db.collection("users").document(user_id).get().exists:
+        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+
+    # 2. その人の投稿だけを取り出す
+    my_posts = db.collection("posts").where(
+        filter=firestore.FieldFilter("user_id", "==", user_id)
+    ).stream()
+
+    result = []
+    for doc in my_posts:
+        data = doc.to_dict()
+        text = data.get("text")
+        tags = data.get("tags")
+        created_at = data.get("created_at")
+        # 項目が欠けた投稿は飛ばす（POST /posts と同じ考え方）
+        if not isinstance(text, str) or not text.strip() or not isinstance(tags, list) or created_at is None:
+            print("項目が欠けた投稿を飛ばしました:", doc.id)
+            continue
+        result.append({"post_id": doc.id, "text": text, "tags": tags, "created_at": created_at})
+
+    # 3. 新しい順に並べる。Firestore で「条件＋並べ替え」をすると複合インデックスの設定が要るので、Python で並べる
+    result.sort(key=lambda p: p["created_at"], reverse=True)
+    return result
+
+
+@app.delete("/posts/{post_id}", status_code=204)
+def delete_post(post_id: str, user_id: str = Query(pattern=r"^[^/]+$")):
+    """B：本人の投稿を消し、その投稿を使っている候補ペアを片付ける（12/18 追加）"""
+    # 1. ユーザーと投稿があるか、本人の投稿かを確かめる
+    if not db.collection("users").document(user_id).get().exists:
+        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+    post_ref = db.collection("posts").document(post_id)
+    post_doc = post_ref.get()
+    if not post_doc.exists:
+        raise HTTPException(status_code=404, detail="投稿が見つかりません")
+    if post_doc.to_dict().get("user_id") != user_id:
+        # 画面のまちがいで他人の投稿を消さないための確認（ログインがないので、悪意のある操作は防げない）
+        raise HTTPException(status_code=403, detail="本人の投稿だけ削除できます")
+
+    # 2. 先に投稿を消す。逆の順だと、そのすき間にほかの人が投稿したとき、
+    #    消す途中の投稿で新しいペアができてしまうため
+    post_ref.delete()
+
+    # 3. 消した投稿を使っている候補ペアを、1組ずつトランザクションで片付ける（candidate_store）
+    log = clean_up_pairs_after_delete(user_id, post_id)
+    for line in log:
+        print("削除のあとの片付け:", line)
+
+    return Response(status_code=204)   # 204 は「うまくいった。返す中身はない」
 
 
 @app.get("/candidates", response_model=list[Candidate])
