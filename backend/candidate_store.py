@@ -66,6 +66,13 @@ def decide(pair: dict | None, answers: list, new_tags: list[str], similarity: fl
         return "skip_waiting"
 
     # 4. 2人ともまだ返事していない → 似ている度合いが上がったときだけ更新する
+    #    ただし、出し直したペアには前の pass のメモ（passed_tags）が残っている。
+    #    新しい共通タグが全部「7日以内に pass した話題」なら書き換えない
+    #    （書き換えると、パスした話題のカードがまた出てしまうため。PR #17 レビュー②）
+    #    共通タグが空のときも、7日以内の pass のメモがあれば書き換えない（2. と同じ考え方）
+    passed = recent_passed_tags(pair.get("passed_tags", {}), now)
+    if passed and all(tag in passed for tag in new_tags):
+        return "skip_same_tags"
     if similarity > pair["similarity"]:
         return "update"
     return "skip_not_higher"
