@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { demoUsers, type Member } from './demoUsers'
+import { addDemoPost, deleteDemoPost, demoLists, demoUsers, initialDemo, replyInDemo, type Member } from './demoUsers'
 import { Icon } from './Icon'
 import { PostPage } from './pages/PostPage'
+import { PostHistory } from './pages/PostHistory'
 import { CandidatesPage } from './pages/CandidatesPage'
 import { MatchesPage } from './pages/MatchesPage'
 import { LiveList } from './pages/LiveList'
@@ -53,7 +54,9 @@ async function savePost(userId: string, text: string): Promise<string | null> {
 
 export default function App() {
   const [users, setUsers] = useState<Member[]>([])
-  const [status, setStatus] = useState<'loading' | 'empty' | 'error' | 'ready' | 'demo'>('loading')
+  const [status, setStatus] = useState<'loading' | 'empty' | 'error' | 'ready' | 'demo'>(
+    () => new URLSearchParams(window.location.search).get('demo') === '1' ? 'demo' : 'loading',
+  )
 
   useEffect(() => {
     if (status !== 'loading') return
@@ -90,22 +93,16 @@ export default function App() {
   )
 }
 
-function Workspace({ initialUsers, demo }: { initialUsers: Member[], demo: boolean }) {
+function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo: boolean }) {
   const [page, setPage] = useState<Page>(pages[0])
-  const [users, setUsers] = useState(initialUsers)
-  const [userId, setUserId] = useState(initialUsers[0].id)
+  const [userId, setUserId] = useState(users[0].id)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [sending, setSending] = useState(false)
   const postInFlight = useRef(false)
   const [postError, setPostError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
-  const [replies, setReplies] = useState<Record<string, Record<string, Reply>>>({})
-  const others = demo ? users.filter(user => user.id !== userId) : []
-  const candidates = others.filter(user => user.post && !replies[userId]?.[user.id])
-  const matches = others.flatMap(user =>
-    user.contact && replies[userId]?.[user.id] === 'like' && replies[user.id]?.[userId] === 'like'
-      ? [{ name: user.name, contact: user.contact }] : []
-  )
+  const [demoState, setDemoState] = useState(initialDemo)
+  const lists = demo ? demoLists(demoState, userId) : null
 
   async function post(text: string) {
     if (postInFlight.current) return
@@ -127,19 +124,15 @@ function Workspace({ initialUsers, demo }: { initialUsers: Member[], demo: boole
       }
       setSaved(true)
     } else {
-      setUsers(previous => previous.map(user =>
-        user.id === userId ? { ...user, post: text, postedAt: 'たった今の投稿' } : user
-      ))
+      const newPost = { id: crypto.randomUUID(), text, createdAt: new Date().toISOString() }
+      setDemoState(previous => addDemoPost(previous, userId, newPost))
     }
     setDrafts(previous => ({ ...previous, [userId]: '' }))
     setPage(pages[1])
   }
 
   function demoReply(to: string, value: Reply) {
-    setReplies(previous => ({
-      ...previous,
-      [userId]: { ...previous[userId], [to]: value },
-    }))
+    setDemoState(previous => replyInDemo(previous, userId, to, value))
   }
 
   return (
@@ -176,22 +169,27 @@ function Workspace({ initialUsers, demo }: { initialUsers: Member[], demo: boole
           </label>
         </header>
         <main className="page-content" key={userId}>
-          <h1>{page.title}</h1>
-          {demo && <p className="post-hint">デモ中です。投稿と返事はこのタブにだけ反映されます。</p>}
+          {(demo || page.id === 'post') && <h1>{page.title}</h1>}
+          {demo && <p className="demo-hint">デモ中です。投稿・削除・返事はこのタブにだけ反映されます。</p>}
           {saved && <p role="status">投稿を保存しました。</p>}
           {!demo && page.id !== 'post' && (
-            <LiveList key={page.id} userId={userId} page={page.id} />
+            <LiveList key={page.id} userId={userId} page={page.id} title={page.title} />
           )}
           {page.id === 'post' && (
-            <PostPage draft={drafts[userId] ?? ''} sending={sending} error={postError}
-              onDraftChange={text => {
-                setPostError(null)
-                setDrafts(previous => ({ ...previous, [userId]: text }))
-              }}
-              onPost={post} />
+            <>
+              <PostPage draft={drafts[userId] ?? ''} sending={sending} error={postError}
+                onDraftChange={text => {
+                  setPostError(null)
+                  setDrafts(previous => ({ ...previous, [userId]: text }))
+                }}
+                onPost={post} />
+              <PostHistory userId={userId} sending={sending}
+                demoPosts={demo ? demoState.posts[userId] : undefined}
+                onDemoDelete={id => setDemoState(previous => deleteDemoPost(previous, userId, id))} />
+            </>
           )}
-          {demo && page.id === 'candidates' && <CandidatesPage candidates={candidates} onReply={demoReply} />}
-          {demo && page.id === 'matches' && <MatchesPage matches={matches} />}
+          {lists && page.id === 'candidates' && <CandidatesPage candidates={lists.candidates} onReply={demoReply} />}
+          {lists && page.id === 'matches' && <MatchesPage matches={lists.matches} />}
         </main>
       </div>
     </div>

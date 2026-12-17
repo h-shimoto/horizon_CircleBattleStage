@@ -1,6 +1,7 @@
 export const apiUrl = 'http://127.0.0.1:8000'
 export type Reply = 'like' | 'pass'
 export type Match = { name: string, contact: string }
+export type Post = { id: string, text: string, createdAt: string }
 export type Candidate = {
   id: string
   name: string
@@ -8,14 +9,24 @@ export type Candidate = {
   post: string
   postedAt: string
   common_tags: string[]
+  myPost?: Post
 }
 
-const dateFormat = new Intl.DateTimeFormat('ja-JP', {
+export const dateFormat = new Intl.DateTimeFormat('ja-JP', {
   year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Tokyo',
 })
 
 function hasText(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== ''
+}
+
+export class ApiError extends Error {
+  status: number
+
+  constructor(request: string, status: number) {
+    super(request + ' failed: ' + status)
+    this.status = status
+  }
 }
 
 async function getList(path: string, userId: string, signal: AbortSignal): Promise<unknown[]> {
@@ -24,10 +35,35 @@ async function getList(path: string, userId: string, signal: AbortSignal): Promi
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
     cache: 'no-store',
   })
-  if (!response.ok) throw new Error('GET ' + path + ' failed')
+  if (!response.ok) throw new ApiError('GET ' + path, response.status)
   const rows: unknown = await response.json()
   if (!Array.isArray(rows)) throw new Error('Invalid list')
   return rows
+}
+
+function parsePost(row: unknown): Post {
+  const item = row as Record<string, unknown>
+  if (!item || !hasText(item.post_id) || !hasText(item.text) ||
+      !hasText(item.created_at) || !Number.isFinite(Date.parse(item.created_at))) {
+    throw new Error('Invalid post')
+  }
+  return { id: item.post_id, text: item.text, createdAt: item.created_at }
+}
+
+export async function fetchPosts(userId: string, signal: AbortSignal): Promise<Post[]> {
+  const rows = await getList('/posts', userId, signal)
+  return rows.map(parsePost).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+}
+
+export async function deletePost(userId: string, postId: string) {
+  const query = new URLSearchParams({ user_id: userId })
+  const response = await fetch(apiUrl + '/posts/' + encodeURIComponent(postId) + '?' + query, {
+    method: 'DELETE',
+    signal: AbortSignal.timeout(10000),
+  })
+  if (response.status !== 204 && response.status !== 200) {
+    throw new ApiError('DELETE /posts', response.status)
+  }
 }
 
 export async function fetchCandidates(userId: string, signal: AbortSignal): Promise<Candidate[]> {
@@ -44,6 +80,8 @@ export async function fetchCandidates(userId: string, signal: AbortSignal): Prom
       id: item.user_id, name: item.name, grade: item.grade + '回生',
       post: item.text, postedAt: dateFormat.format(new Date(item.created_at)),
       common_tags: item.common_tags,
+      // 旧APIの候補には自分の投稿がない。最新の投稿から推測しない。
+      ...(item.my_post != null && { myPost: parsePost(item.my_post) }),
     }
   })
 }
@@ -56,6 +94,7 @@ export async function saveReply(from: string, to: string, answer: Reply) {
     signal: AbortSignal.timeout(10000),
   })
   if (response.status === 409) return 'answered'
+  if (!response.ok) throw new ApiError('POST /likes', response.status)
   if (response.status !== 201 || !hasText((await response.json())?.like_id)) {
     throw new Error('Invalid reply response')
   }

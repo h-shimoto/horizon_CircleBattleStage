@@ -1,8 +1,44 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fetchCandidates, fetchMatches, saveReply } from '../src/matchingApi.ts'
+import { ApiError, deletePost, fetchCandidates, fetchMatches, fetchPosts, saveReply } from '../src/matchingApi.ts'
 
 const signal = new AbortController().signal
+
+test('投稿一覧は新しい順。削除時には選択ユーザーと対象の投稿IDを使う', async t => {
+  const send = t.mock.method(globalThis, 'fetch', async url => {
+    const request = new URL(url)
+    assert.equal(request.pathname, '/posts')
+    assert.equal(request.searchParams.get('user_id'), 'A+B')
+    return Response.json([
+      { post_id: 'one', text: '古い投稿', created_at: '2026-12-17T12:00:00+09:00' },
+      { post_id: 'two #2', text: '新しい投稿', created_at: '2026-12-17T08:00:00Z' },
+    ])
+  })
+  const posts = await fetchPosts('A+B', signal)
+  assert.deepEqual(posts.map(post => post.text), ['新しい投稿', '古い投稿'])
+  send.mock.mockImplementation(async (url, options) => {
+    assert.equal(options.method, 'DELETE')
+    const request = new URL(url)
+    assert.equal(request.pathname, '/posts/two%20%232')
+    assert.equal(request.searchParams.get('user_id'), 'A+B')
+    return new Response(null, { status: 204 })
+  })
+  await deletePost('A+B', posts[0].id)
+  send.mock.mockImplementation(async () => new Response(null, { status: 403 }))
+  await assert.rejects(deletePost('b', posts[0].id), err => err instanceof ApiError && err.status === 403)
+})
+
+test('候補ごとに対応する自分の投稿を返し、相手の本文と混同しない', async t => {
+  const created_at = '2026-12-15T15:00:00Z'
+  t.mock.method(globalThis, 'fetch', async () => Response.json(['b', 'c'].map(id => ({
+    user_id: id, name: id, grade: 1, text: '相手' + id, created_at, common_tags: [],
+    my_post: { post_id: 'p' + id, text: '自分' + id, created_at },
+  }))))
+  const rows = await fetchCandidates('a', signal)
+  assert.deepEqual(rows.map(c => [c.post, c.myPost.id, c.myPost.text]), [
+    ['相手b', 'pb', '自分b'], ['相手c', 'pc', '自分c'],
+  ])
+})
 
 test('候補はAPIの共通タグだけを使い、日付は日本時間で表示する', async t => {
   t.mock.method(globalThis, 'fetch', async url => {

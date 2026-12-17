@@ -1,7 +1,4 @@
-import type { Member } from '../demoUsers'
-import type { Reply } from '../matchingApi'
-
-type Candidate = Member & { common_tags?: string[] }
+import type { Candidate, Reply } from '../matchingApi'
 
 interface CandidatesPageProps {
   candidates: Candidate[]
@@ -17,7 +14,7 @@ export function CandidatesPage({ candidates, onReply, pending = null }: Candidat
   return (
     <ul className="candidate-list" aria-label="候補の部員">
       {candidates.map((member) => {
-        const commonTags = member.common_tags ?? []
+        const commonTags = member.common_tags
 
         return (
           <li key={member.id} className="candidate-card">
@@ -34,7 +31,18 @@ export function CandidatesPage({ candidates, onReply, pending = null }: Candidat
                   {commonTags.map((tag) => <li key={tag}>#{tag}</li>)}
                 </ul>
               )}
-              <blockquote className="member-post">「{member.post}」</blockquote>
+              <dl className="paired-posts">
+                <div className="member-post">
+                  <dt>相手の投稿</dt>
+                  <dd>{member.post}</dd>
+                </div>
+                {member.myPost && (
+                  <div className="member-post my-post">
+                    <dt>あなたの投稿</dt>
+                    <dd>{member.myPost.text}</dd>
+                  </div>
+                )}
+              </dl>
               {pending === member.id && <span role="status">返事を保存しています…</span>}
               <div className="candidate-actions">
                 <button type="button" disabled={pending !== null} className="action-button primary-action"
