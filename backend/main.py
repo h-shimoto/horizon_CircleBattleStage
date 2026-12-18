@@ -38,7 +38,7 @@ class User(BaseModel):
 
 class PostRequest(BaseModel):     # 画面から受け取る形
     user_id: str
-    text: str = Field(min_length=1)   # 1文字以上。空なら422
+    text: str = Field(min_length=1, max_length=140)   # 1〜140文字。空や141文字以上なら422
 
     @field_validator("text")
     @classmethod
