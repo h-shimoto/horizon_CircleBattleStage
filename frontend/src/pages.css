@@ -4,8 +4,11 @@
 }
 
 .post-hint { margin: 0; color: var(--muted); }
+.demo-hint { margin: 0 0 1.25rem; color: var(--muted); font-size: .93rem; }
 
 .post-composer textarea,
+.history-post,
+.delete-dialog,
 .candidate-card,
 .match-card,
 .members-empty {
@@ -42,20 +45,73 @@
 .secondary-action { border-color: #899bb7; color: var(--ink); background: #fff; }
 .secondary-action:hover { background: #f1f5fd; }
 
-.list-controls { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
+.list-controls, .history-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+.list-controls { margin-bottom: 1.3rem; }
+.list-controls h1 { margin: 0; }
+.list-controls button { margin-left: auto; min-height: 2.75rem; font-size: .94rem; }
 
+.history-list,
 .candidate-list,
 .matches-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
+.post-history { display: grid; gap: .9rem; margin-top: 2rem; }
+.post-history h2, .delete-dialog h2 { margin: 0; font-size: 1.3rem; line-height: 1.4; }
+.post-history > p, .history-post p { margin: 0; }
+.history-list { gap: .8rem; }
+.history-post {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.2rem;
+}
+.history-post p, #delete-text, .member-post dd { white-space: pre-wrap; overflow-wrap: anywhere; }
+.history-post p { font-weight: 600; }
+.history-post time { display: block; margin-top: .25rem; color: var(--muted); font-size: .9rem; }
+.delete-action {
+  flex: none;
+  min-width: 4.25rem;
+  min-height: 2.75rem;
+  background: white;
+  border-color: #ddaeb7;
+  color: #a41d2d;
+}
+.delete-action:hover:enabled { background: #fff2f4; }
+.delete-dialog {
+  width: min(28rem, 100% - 2rem);
+  padding: 1.5rem;
+  color: var(--ink);
+  box-shadow: 0 1rem 3rem #11182725;
+}
+.delete-dialog::backdrop { background: #11182766; }
+#delete-text {
+  max-height: 35dvh;
+  overflow: auto;
+  border-radius: .6rem;
+  padding: .9rem 1rem;
+  background: #edf1f8;
+}
+#delete-note { color: var(--muted); font-size: .94rem; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.3rem; }
+.confirm-delete { background: #ae2033; color: white; }
+.confirm-delete:hover:enabled { background: #94192a; }
+
 .member-heading { display: flex; align-items: center; gap: 1rem; }
 .member-heading h2 { margin: 0; color: var(--ink); font-size: 1.4rem; }
-.member-info { display: grid; gap: .15rem; }
+.member-info { display: grid; gap: .15rem; overflow-wrap: anywhere; }
 .member-info > span { color: var(--muted); font-size: .94rem; }
 
 .member-avatar {
@@ -75,7 +131,7 @@
 .member-avatar.large { width: 3.5rem; height: 3.5rem; font-size: 1.8rem; }
 
 .candidate-card { padding: 1.4rem; }
-.candidate-card article { display: grid; gap: 1.2rem; }
+.candidate-card article { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; }
 
 .candidate-tags {
   display: flex;
@@ -87,6 +143,7 @@
 }
 
 .candidate-tags li {
+  overflow-wrap: anywhere;
   padding: .2rem .65rem;
   border-radius: 1rem;
   background: var(--tint);
@@ -95,15 +152,17 @@
   font-weight: 700;
 }
 
+.paired-posts { display: grid; gap: .65rem; margin: 0; }
 .member-post {
-  margin: 0;
   padding: 1rem 1.15rem;
   border-radius: .65rem;
   background: var(--tint);
   line-height: 1.65;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
+.member-post dt { font-weight: 700; color: #063ec6; font-size: .95rem; }
+.member-post dd { margin: .25rem 0 0; font-size: 1.06rem; }
+.my-post { background: #f0f3f8; }
+.my-post dt { color: #40516b; }
 
 .candidate-actions { display: grid; grid-template-columns: 1.12fr 1fr; gap: .75rem; }
 .match-card { padding: 1.25rem; }
@@ -124,6 +183,10 @@
 
 @media (max-width: 30rem) {
   .candidate-card, .match-card { padding: 1rem; }
+  .history-post, .member-post { padding: .85rem; }
+  .delete-dialog { padding: 1.1rem; }
+  .candidate-card article { gap: .95rem; }
+  .member-post dd { font-size: 1rem; }
   .candidate-actions { grid-template-columns: 1fr 1fr; gap: .5rem; }
   .action-button { padding-inline: .5rem; }
 }
