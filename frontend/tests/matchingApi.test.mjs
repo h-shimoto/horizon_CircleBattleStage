@@ -1,8 +1,23 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { demoLists, initialDemo, replyInDemo } from '../src/demoUsers.ts'
 import { ApiError, deletePost, fetchCandidates, fetchMatches, fetchPosts, saveReply } from '../src/matchingApi.ts'
 
 const signal = new AbortController().signal
+
+test('仮ユーザーがパスすると双方の候補からそのペアだけが消える', () => {
+  const state = replyInDemo(initialDemo, 'demo-a', 'demo-c', 'pass')
+  assert.deepEqual(demoLists(state, 'demo-a').candidates.map(user => user.id), ['demo-b'])
+  assert.deepEqual(demoLists(state, 'demo-c').candidates, [])
+})
+
+test('仮ユーザーが「話してみたい」を選ぶと相手は引き続き返事ができる', () => {
+  const state = replyInDemo(initialDemo, 'demo-a', 'demo-c', 'like')
+  assert.deepEqual(demoLists(state, 'demo-c').candidates.map(user => user.id), ['demo-a'])
+  const matched = replyInDemo(state, 'demo-c', 'demo-a', 'like')
+  assert.equal(demoLists(matched, 'demo-a').matches.length, 1)
+  assert.equal(demoLists(matched, 'demo-c').matches.length, 1)
+})
 
 test('投稿一覧は新しい順。削除時には選択ユーザーと対象の投稿IDを使う', async t => {
   const send = t.mock.method(globalThis, 'fetch', async url => {
