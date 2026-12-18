@@ -1,6 +1,6 @@
 export const apiUrl = 'http://127.0.0.1:8000'
 export type Reply = 'like' | 'pass'
-export type Match = { name: string, contact: string }
+export type Match = { id?: string, name: string, contact: string }
 export type Post = { id: string, text: string, createdAt: string }
 export type Candidate = {
   id: string
@@ -108,6 +108,9 @@ export async function fetchMatches(userId: string, signal: AbortSignal): Promise
     if (!item || !hasText(item.name) || !hasText(item.contact)) {
       throw new Error('Invalid match')
     }
-    return { name: item.name, contact: item.contact }
+    return {
+      ...(hasText(item.user_id) && { id: item.user_id }),
+      name: item.name, contact: item.contact,
+    }
   })
 }

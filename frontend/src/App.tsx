@@ -6,8 +6,10 @@ import { PostHistory } from './pages/PostHistory'
 import { CandidatesPage } from './pages/CandidatesPage'
 import { MatchesPage } from './pages/MatchesPage'
 import { LiveList } from './pages/LiveList'
-import { apiUrl, type Reply } from './matchingApi'
+import { MatchCelebration } from './pages/MatchCelebration'
+import { apiUrl, type Match, type Reply } from './matchingApi'
 import './pages.css'
+import './effects.css'
 
 const pages = [
   { id: 'post', label: '投稿', title: '今、何をやってみたい？' },
@@ -102,6 +104,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
   const [postError, setPostError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [demoState, setDemoState] = useState(initialDemo)
+  const [celebration, setCelebration] = useState<Match | null>(null)
   const lists = demo ? demoLists(demoState, userId) : null
 
   async function post(text: string) {
@@ -132,7 +135,12 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
   }
 
   function demoReply(to: string, value: Reply) {
-    setDemoState(previous => replyInDemo(previous, userId, to, value))
+    const next = replyInDemo(demoState, userId, to, value)
+    setDemoState(next)
+    if (value === 'like') {
+      const match = demoLists(next, userId).matches.find(member => member.id === to)
+      if (match) setCelebration(match)
+    }
   }
 
   return (
@@ -158,6 +166,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
             <span className="sr-only">操作するユーザー</span>
             <select value={userId} disabled={sending} onChange={event => {
               setUserId(event.target.value)
+              setCelebration(null)
               setPostError(null)
               setSaved(false)
             }}>
@@ -173,7 +182,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
           {demo && <p className="demo-hint">デモ中です。投稿・削除・返事はこのタブにだけ反映されます。</p>}
           {saved && <p role="status">投稿を保存しました。</p>}
           {!demo && page.id !== 'post' && (
-            <LiveList key={page.id} userId={userId} page={page.id} title={page.title} />
+            <LiveList key={page.id} userId={userId} page={page.id} title={page.title} onMatch={setCelebration} />
           )}
           {page.id === 'post' && (
             <>
@@ -190,6 +199,14 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
           )}
           {lists && page.id === 'candidates' && <CandidatesPage candidates={lists.candidates} onReply={demoReply} />}
           {lists && page.id === 'matches' && <MatchesPage matches={lists.matches} />}
+          {celebration && (
+            <MatchCelebration name={celebration.name} onClose={() => setCelebration(null)}
+              onView={() => {
+                setCelebration(null)
+                setSaved(false)
+                setPage(pages[2])
+              }} />
+          )}
         </main>
       </div>
     </div>
