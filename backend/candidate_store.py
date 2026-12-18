@@ -42,6 +42,14 @@ def decide(pair: dict | None, answers: list, new_tags: list[str], similarity: fl
     if pair is None:
         return "new"
 
+    # 0. メモだけのペア（投稿の削除で、user_ids と passed_tags だけが残ったペア。12/18 追加）
+    #    → 7日以内に pass した話題だけ（共通タグが空も含む）なら出さない。それ以外は新しいペアとして出す
+    if "posts" not in pair:
+        passed = recent_passed_tags(pair.get("passed_tags", {}), now)
+        if passed and all(tag in passed for tag in new_tags):
+            return "skip_same_tags"
+        return "new"
+
     # 1. 2人とも like → マッチが成立しているので、何もしない
     if answers == ["like", "like"]:
         return "skip_matched"
@@ -213,8 +221,16 @@ def save_answer_in_transaction(transaction, from_user_id, to_user_id, answer, no
     pair_doc = pair_ref.get(transaction=transaction)
     if not pair_doc.exists:
         return "no_pair"               # 候補になっていない相手には返事できない
+    if "posts" not in pair_doc.to_dict():
+        return "no_pair"               # メモだけのペア（投稿の削除で中身が消えた）にも返事できない（12/18 追加）
     if like_ref.get(transaction=transaction).exists:
         return "already"               # 同じ相手への2回目の返事
+    # 相手がもう自分を pass していたら、候補ではないので返事できない（12/18 レビュー②）。
+    # 候補一覧では相手が pass したペアを出さないが、古い画面から押されたときのため。
+    # 読んでから書くまでに相手の pass が届いたら、Firestore がこの処理をやり直させる
+    other_like = db.collection("likes").document(f"{to_user_id}_{from_user_id}").get(transaction=transaction)
+    if other_like.exists and other_like.to_dict().get("answer") == "pass":
+        return "no_pair"
 
     # 2. 書く：返事を保存する（create は「まだないときだけ作る」）
     transaction.create(like_ref, {
@@ -239,3 +255,67 @@ def save_answer(from_user_id: str, to_user_id: str, answer: str, now: datetime) 
     2人が同時に同じ返事を送っても、Firestore がやり直させるので、2つ目は "already" になる"""
     run = firestore.transactional(save_answer_in_transaction)
     return run(db.transaction(), from_user_id, to_user_id, answer, now)
+
+
+def clean_up_one_pair(transaction, pair_ref, user_id: str, post_id: str) -> str:
+    """消した投稿（post_id）を使っている1組のペアを片付ける（B、12/18 追加）。
+
+    トランザクションの中で、ペアと2人の返事を読み直してから決める。
+    削除と同時に返事や投稿が届いても、状態がちぐはぐにならないようにするため。
+    返すもの：何をしたか（確認用）
+    """
+    # 1. 読む（書く前に全部読む決まり）
+    pair_doc = pair_ref.get(transaction=transaction)
+    if not pair_doc.exists:
+        return "なにもしない（ペアがもうない）"
+    pair = pair_doc.to_dict()
+    used = ((pair.get("posts") or {}).get(user_id) or {}).get("post_id")
+    if used != post_id:
+        return "なにもしない（すき間に別の投稿で書き換わった）"
+    other = [uid for uid in pair["user_ids"] if uid != user_id][0]
+    like_refs = [
+        db.collection("likes").document(f"{user_id}_{other}"),
+        db.collection("likes").document(f"{other}_{user_id}"),
+    ]
+    answers = []
+    for ref in like_refs:
+        like_doc = ref.get(transaction=transaction)
+        answers.append(like_doc.to_dict().get("answer") if like_doc.exists else None)
+
+    # 2. マッチ成立・だれかが pass しているペアは残す
+    #    （マッチ画面は投稿を使わない。pass したペアはだれの候補画面にも出ず、パスのメモを守れる）
+    if answers == ["like", "like"]:
+        return "残す（マッチ成立）"
+    if "pass" in answers:
+        return "残す（pass あり）"
+
+    # 3. それ以外（2人とも未回答／片方だけ like）は、返事を消す
+    for ref in like_refs:
+        transaction.delete(ref)        # ない返事を消そうとしても、エラーにはならない
+    # 4. パスのメモがあれば、メモだけのペアにする（7日以内にパスした話題で、また出ないように）。
+    #    メモがなければ、ペアごと消す
+    if pair.get("passed_tags"):
+        transaction.set(pair_ref, {
+            "user_ids": pair["user_ids"],
+            "passed_tags": pair["passed_tags"],
+        })
+        return "メモだけのペアにした"
+    transaction.delete(pair_ref)
+    return "ペアを消した"
+
+
+def clean_up_pairs_after_delete(user_id: str, post_id: str) -> list[str]:
+    """消した投稿を使っている候補ペアを探して、1組ずつ片付ける（B、12/18 追加）。
+    返すもの：ペアごとに何をしたかの記録（確認用）"""
+    pairs = db.collection("candidates").where(
+        filter=firestore.FieldFilter("user_ids", "array_contains", user_id)
+    ).stream()
+    log = []
+    for doc in pairs:
+        used = ((doc.to_dict().get("posts") or {}).get(user_id) or {}).get("post_id")
+        if used != post_id:
+            continue                   # 消した投稿を使っていないペアは、そのまま
+        run = firestore.transactional(clean_up_one_pair)
+        action = run(db.transaction(), doc.reference, user_id, post_id)
+        log.append(f"{doc.id}: {action}")
+    return log

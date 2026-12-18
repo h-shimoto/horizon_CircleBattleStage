@@ -3,13 +3,13 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists   # create() で「もうある」ときに起きるエラー
-from pydantic import BaseModel ,Field
+from pydantic import BaseModel, Field, field_validator
 
-from candidate_store import save_answer, save_candidates
+from candidate_store import clean_up_pairs_after_delete, save_answer, save_candidates
 from db import db
 # ④（橋本さん）の本物のAI。
 # 「分析する」と「候補を探す」を別々に呼べるように、2つの関数を使う（投稿を先に保存するため）
@@ -40,9 +40,29 @@ class PostRequest(BaseModel):     # 画面から受け取る形
     user_id: str
     text: str = Field(min_length=1)   # 1文字以上。空なら422
 
+    @field_validator("text")
+    @classmethod
+    def text_is_not_blank(cls, value: str) -> str:
+        # 空白（スペース・改行）だけの本文も、空と同じ扱いにして 422 にする。
+        # 空白だけの投稿が候補に入ると、画面が候補一覧ごとエラーにするため。
+        # 画面は空白を除いてから送るので、ふだんの使い方には影響しない
+        if not value.strip():
+            raise ValueError("本文が空白だけです")
+        return value
+
 
 class PostResponse(BaseModel):    # 画面に返す形
     post_id: str
+
+
+class PostItem(BaseModel):        # 投稿1件（候補の「自分の投稿」で使う）
+    post_id: str
+    text: str
+    created_at: datetime
+
+
+class MyPostItem(PostItem):       # 過去投稿一覧（GET /posts）に返す1件。タグも返す
+    tags: list[str]
 
 
 class Candidate(BaseModel):       # 候補画面に返す1人分
@@ -52,6 +72,7 @@ class Candidate(BaseModel):       # 候補画面に返す1人分
     common_tags: list[str]
     text: str                     # 相手のつぶやき
     created_at: datetime          # 相手のつぶやきの投稿日時
+    my_post: PostItem             # 候補になったきっかけの、自分のつぶやき（12/18 追加）
 
 
 class LikeRequest(BaseModel):     # 返事として受け取る形
@@ -80,6 +101,23 @@ def is_valid_vector(vector) -> bool:
             return False
     # 全部0だと「向き」がないので、似ている度合いを計算できない
     return any(x != 0 for x in vector)
+
+
+def complete_post(post) -> dict | None:
+    """ペアに書き写した投稿1件が、post_id・text・created_at の全部そろった形なら、その3つを返す。
+    1つでも欠けている（text が空白だけも含む）なら None を返す（12/18 追加）"""
+    if not isinstance(post, dict):
+        return None
+    post_id = post.get("post_id")
+    text = post.get("text")
+    created_at = post.get("created_at")
+    if not isinstance(post_id, str) or not post_id:
+        return None
+    if not isinstance(text, str) or not text.strip():
+        return None
+    if created_at is None:
+        return None
+    return {"post_id": post_id, "text": text, "created_at": created_at}
 
 
 @app.get("/")
@@ -149,6 +187,8 @@ def create_post(body: PostRequest):
             continue
         if post_user_id == body.user_id:
             continue                      # 本人の投稿（今保存したものも含む）は比べないので飛ばす
+        if data.get("deleting"):
+            continue                      # 削除中の投稿は、候補探しに使わない（12/18 レビュー①）
         other_posts.append({
             "post_id": doc.id,
             "user_id": post_user_id,
@@ -163,6 +203,67 @@ def create_post(body: PostRequest):
     log = save_candidates(post_ref.id, new_post, candidates)
 
     return {"post_id": post_ref.id}
+
+
+@app.get("/posts", response_model=list[MyPostItem])
+def get_posts(user_id: str = Query(pattern=r"^[^/]+$")):
+    """A：自分の過去の投稿を、新しい順に返す（12/18 追加）。vector は返さない"""
+    # user_id に「/」が入っていたら 422（Firestore のIDに「/」は使えないため。GET /matches と同じ）
+    # 1. ユーザーがいるか確かめる
+    if not db.collection("users").document(user_id).get().exists:
+        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+
+    # 2. その人の投稿だけを取り出す
+    my_posts = db.collection("posts").where(
+        filter=firestore.FieldFilter("user_id", "==", user_id)
+    ).stream()
+
+    result = []
+    for doc in my_posts:
+        data = doc.to_dict()
+        text = data.get("text")
+        tags = data.get("tags")
+        created_at = data.get("created_at")
+        # 項目が欠けた投稿は飛ばす（POST /posts と同じ考え方）
+        if not isinstance(text, str) or not text.strip() or not isinstance(tags, list) or created_at is None:
+            print("項目が欠けた投稿を飛ばしました:", doc.id)
+            continue
+        result.append({"post_id": doc.id, "text": text, "tags": tags, "created_at": created_at})
+
+    # 3. 新しい順に並べる。Firestore で「条件＋並べ替え」をすると複合インデックスの設定が要るので、Python で並べる
+    result.sort(key=lambda p: p["created_at"], reverse=True)
+    return result
+
+
+@app.delete("/posts/{post_id}", status_code=204)
+def delete_post(post_id: str, user_id: str = Query(pattern=r"^[^/]+$")):
+    """B：本人の投稿を消し、その投稿を使っている候補ペアを片付ける（12/18 追加）"""
+    # 1. ユーザーと投稿があるか、本人の投稿かを確かめる
+    if not db.collection("users").document(user_id).get().exists:
+        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+    post_ref = db.collection("posts").document(post_id)
+    post_doc = post_ref.get()
+    if not post_doc.exists:
+        raise HTTPException(status_code=404, detail="投稿が見つかりません")
+    if post_doc.to_dict().get("user_id") != user_id:
+        # 画面のまちがいで他人の投稿を消さないための確認（ログインがないので、悪意のある操作は防げない）
+        raise HTTPException(status_code=403, detail="本人の投稿だけ削除できます")
+
+    # 2. まず「削除中」の印をつける（投稿はまだ消さない）。
+    #    印のついた投稿は、ほかの人の候補探し（POST /posts）に使わないので、
+    #    片付けのすき間に、消す途中の投稿で新しいペアができることはない。
+    #    投稿は最後まで残るので、3 の途中でエラーが起きても、もう一度削除すればやり直せる（12/18 レビュー①）
+    post_ref.update({"deleting": True})
+
+    # 3. 消す投稿を使っている候補ペアを、1組ずつトランザクションで片付ける（candidate_store）
+    log = clean_up_pairs_after_delete(user_id, post_id)
+    for line in log:
+        print("削除のあとの片付け:", line)
+
+    # 4. 片付けが全部終わってから、投稿を消す
+    post_ref.delete()
+
+    return Response(status_code=204)   # 204 は「うまくいった。返す中身はない」
 
 
 @app.get("/candidates", response_model=list[Candidate])
@@ -181,28 +282,42 @@ def get_candidates(user_id: str):
         pair = doc.to_dict()
         other = [uid for uid in pair["user_ids"] if uid != user_id][0]   # 相手のID
 
-        # 3. 自分がもう返事した相手は除く（相手の返事は見ない）
-        if db.collection("likes").document(f"{user_id}_{other}").get().exists:
+        # 3. 2人の投稿のどれかの項目が欠けたペアは除く（12/18 追加）。
+        #    投稿の削除でできる「メモだけのペア」（posts がない）も、ここで除かれる。
+        #    画面は my_post の項目が1つでも欠けると候補一覧ごとエラーにするので、返す前に確かめる
+        posts = pair.get("posts") or {}
+        my_post = complete_post(posts.get(user_id))
+        other_post = complete_post(posts.get(other))
+        if my_post is None or other_post is None:
             continue
 
-        # 4. 相手の名前・学年を users から取ってくる
+        # 4. 自分がもう返事した相手は除く
+        if db.collection("likes").document(f"{user_id}_{other}").get().exists:
+            continue
+        # 5. 相手が自分を pass していたら除く（12/18 追加。D：パスされた側の画面からも消す）。
+        #    相手が like のときは今までどおり出す（相手の返事は分からないまま）
+        other_like = db.collection("likes").document(f"{other}_{user_id}").get()
+        if other_like.exists and other_like.to_dict().get("answer") == "pass":
+            continue
+
+        # 6. 相手の名前・学年を users から取ってくる
         other_doc = db.collection("users").document(other).get()
         if not other_doc.exists:
             continue
         other_user = other_doc.to_dict()
 
-        other_post = pair["posts"][other]
         result.append({
             "user_id": other,
             "name": other_user["name"],
             "grade": other_user["grade"],
-            "common_tags": pair["common_tags"],
+            "common_tags": pair.get("common_tags", []),
             "text": other_post["text"],
             "created_at": other_post["created_at"],
-            "similarity": pair["similarity"],    # 並べ替えにだけ使う（画面には返さない）
+            "my_post": my_post,                  # 自分の投稿（12/18 追加）
+            "similarity": pair.get("similarity", 0),   # 並べ替えにだけ使う（画面には返さない）
         })
 
-    # 5. 似ている順に並べる
+    # 7. 似ている順に並べる
     result.sort(key=lambda c: c["similarity"], reverse=True)
     return result
 
