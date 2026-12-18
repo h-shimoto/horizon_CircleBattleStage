@@ -7,9 +7,8 @@ interface PostPageProps {
 }
 
 export function PostPage({ draft, sending, error, onDraftChange, onPost }: PostPageProps) {
-  const text = draft.trim()
-  const count = Array.from(text).length
-  const limit = 100
+  const count = [...draft.trim()].length
+  const limit = 140
   const tooLong = count > limit
   const canPost = !sending && count > 0 && !tooLong
 
@@ -18,7 +17,7 @@ export function PostPage({ draft, sending, error, onDraftChange, onPost }: PostP
       className="post-composer"
       onSubmit={(event) => {
         event.preventDefault()
-        if (canPost) onPost(text)
+        if (canPost) onPost(draft.trim())
       }}
     >
       <p className="post-hint" id="post-hint">
@@ -41,7 +40,7 @@ export function PostPage({ draft, sending, error, onDraftChange, onPost }: PostP
             <circle cx="16" cy="16" r="13" pathLength={limit} strokeDasharray={limit}
               strokeDashoffset={Math.max(0, limit - count)} stroke="currentColor" />
           </svg>
-          <span>{count} / {limit} 文字</span>
+          <span>{count} / {limit}</span>
         </div>
         <button className="action-button primary-action" disabled={!canPost} type="submit">
           {sending ? '投稿中…' : '投稿する'}

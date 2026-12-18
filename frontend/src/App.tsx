@@ -43,7 +43,7 @@ async function savePost(userId: string, text: string): Promise<string | null> {
       signal: AbortSignal.timeout(15000),
     })
     if (response.status === 404) return '投稿者が見つかりません。選択したユーザーを確認してください。'
-    if (response.status === 422) return '投稿内容を確認してください。本文の入力が必要です。'
+    if (response.status === 422) return '本文は1〜140文字で入力してください。'
     if (response.status !== 201) return '投稿に失敗しました。下書きは残っています。'
 
     const result = await response.json()
