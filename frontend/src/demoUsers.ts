@@ -65,7 +65,7 @@ export function demoLists(state: DemoState, userId: string) {
     const other = demoUsers.find(user => user.id !== userId && pair.postIds[user.id])
     if (!other) continue
     if (matched(pair) && other.contact) matches.push({ name: other.name, contact: other.contact })
-    if (pair.replies[userId]) continue
+    if (pair.replies[userId] || pair.replies[other.id] === 'pass') continue
     const myPost = state.posts[userId].find(post => post.id === pair.postIds[userId])
     const theirPost = state.posts[other.id].find(post => post.id === pair.postIds[other.id])
     if (!myPost || !theirPost) continue
