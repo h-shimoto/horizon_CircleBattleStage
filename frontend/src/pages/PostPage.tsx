@@ -7,7 +7,7 @@ interface PostPageProps {
 }
 
 export function PostPage({ draft, sending, error, onDraftChange, onPost }: PostPageProps) {
-  const count = [...draft.trim()].length
+  const count = [...draft.trimStart()].length
   const limit = 140
   const tooLong = count > limit
   const canPost = !sending && count > 0 && !tooLong
