@@ -152,83 +152,85 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
   }
 
   return (
-    <div className="app-layout" data-page={page.id}>
-      <header className="topbar">
-        <Brand />
-        {demo && <span className="demo-flag">デモ中</span>}
-        <label className="user-switch">
-          <span aria-hidden="true" className="member-avatar">{[...users.find(user => user.id === userId)!.name][0]}</span>
-          <span className="sr-only">操作するユーザー</span>
-          <select value={userId} disabled={sending} onChange={event => {
-            setUserId(event.target.value)
-            setCelebration(null)
-            setPostError(null)
-            setSaved(false)
-          }}>
-            {users.map(user => (
-              <option key={user.id} value={user.id}>{user.name}（{user.grade}）</option>
-            ))}
-          </select>
-          <Icon name="down" />
-        </label>
-      </header>
-      <nav className="page-menu" aria-label="画面メニュー">
-        {pages.map(item => (
-          <button key={item.id} type="button" data-tab={item.id}
-            aria-current={item.id === page.id ? 'page' : undefined} disabled={sending}
-            onClick={() => {
-              setSaved(false)
-              setPage(item)
-            }}>
-            <Icon name={item.id} />{item.label}
-          </button>
-        ))}
-      </nav>
-      <main className="page-content" key={userId}>
-        <div className="page-heading">
-          <div>
-            <h1>{page.title}</h1>
-            <p id="page-hint">{page.hint}</p>
-          </div>
-          <Doodle page={page.id} />
-        </div>
-        {saved && <p role="status">投稿を保存しました。</p>}
-        {!demo && (
-          <LiveList key={page.id === 'candidates' ? `candidates-${candidateVersion}` : page.id}
-            userId={userId} page={page.id} onMatch={setCelebration} />
-        )}
-        {panel === 'compose' && (
-          <NotebookPanel title="投稿を書く" onClose={() => setPanel(null)} locked={sending}>
-            <p id="post-hint">気になる技術や作りたいものを書こう。</p>
-            <PostPage draft={drafts[userId] ?? ''} sending={sending} error={postError}
-              onDraftChange={text => {
-                setPostError(null)
-                setDrafts(previous => ({ ...previous, [userId]: text }))
-              }}
-              onPost={post} />
-          </NotebookPanel>
-        )}
-        {panel === 'account' && (
-          <NotebookPanel title={users.find(user => user.id === userId)!.name + 'のアカウント'}
-            onClose={() => setPanel(null)}>
-            <PostHistory userId={userId} sending={sending}
-              demoPosts={demo ? demoState.posts[userId] : undefined}
-              onDemoDelete={id => setDemoState(previous => deleteDemoPost(previous, userId, id))}
-              onDeleted={() => setCandidateVersion(previous => previous + 1)} />
-          </NotebookPanel>
-        )}
-        {lists && page.id === 'candidates' && <CandidatesPage candidates={lists.candidates} onReply={demoReply} />}
-        {lists && page.id === 'matches' && <MatchesPage matches={lists.matches} />}
-        {celebration && (
-          <MatchCelebration name={celebration.name} onClose={() => setCelebration(null)}
-            onView={() => {
+    <div className="workspace">
+      <div className="app-layout" data-page={page.id}>
+        <header className="topbar">
+          <Brand />
+          {demo && <span className="demo-flag">デモ中</span>}
+          <label className="user-switch">
+            <span aria-hidden="true" className="member-avatar">{[...users.find(user => user.id === userId)!.name][0]}</span>
+            <span className="sr-only">操作するユーザー</span>
+            <select value={userId} disabled={sending} onChange={event => {
+              setUserId(event.target.value)
               setCelebration(null)
+              setPostError(null)
               setSaved(false)
-              setPage(matchesPage)
-            }} />
-        )}
-      </main>
-      {demo && <p className="demo-hint">デモ中の投稿・削除・返事は、このタブにだけ反映されます。</p>}
+            }}>
+              {users.map(user => (
+                <option key={user.id} value={user.id}>{user.name}（{user.grade}）</option>
+              ))}
+            </select>
+            <Icon name="down" />
+          </label>
+        </header>
+        <nav className="page-menu" aria-label="画面メニュー">
+          {pages.map(item => (
+            <button key={item.id} type="button" data-tab={item.id}
+              aria-current={item.id === page.id ? 'page' : undefined} disabled={sending}
+              onClick={() => {
+                setSaved(false)
+                setPage(item)
+              }}>
+              <Icon name={item.id} />{item.label}
+            </button>
+          ))}
+        </nav>
+        <main className="page-content" key={userId}>
+          <div className="page-heading">
+            <div>
+              <h1>{page.title}</h1>
+              <p id="page-hint">{page.hint}</p>
+            </div>
+            <Doodle page={page.id} />
+          </div>
+          {saved && <p role="status">投稿を保存しました。</p>}
+          {!demo && (
+            <LiveList key={page.id === 'candidates' ? `candidates-${candidateVersion}` : page.id}
+              userId={userId} page={page.id} onMatch={setCelebration} />
+          )}
+          {panel === 'compose' && (
+            <NotebookPanel title="投稿を書く" onClose={() => setPanel(null)} locked={sending}>
+              <p id="post-hint">気になる技術や作りたいものを書こう。</p>
+              <PostPage draft={drafts[userId] ?? ''} sending={sending} error={postError}
+                onDraftChange={text => {
+                  setPostError(null)
+                  setDrafts(previous => ({ ...previous, [userId]: text }))
+                }}
+                onPost={post} />
+            </NotebookPanel>
+          )}
+          {panel === 'account' && (
+            <NotebookPanel title={users.find(user => user.id === userId)!.name + 'のアカウント'}
+              onClose={() => setPanel(null)}>
+              <PostHistory userId={userId} sending={sending}
+                demoPosts={demo ? demoState.posts[userId] : undefined}
+                onDemoDelete={id => setDemoState(previous => deleteDemoPost(previous, userId, id))}
+                onDeleted={() => setCandidateVersion(previous => previous + 1)} />
+            </NotebookPanel>
+          )}
+          {lists && page.id === 'candidates' && <CandidatesPage candidates={lists.candidates} onReply={demoReply} />}
+          {lists && page.id === 'matches' && <MatchesPage matches={lists.matches} />}
+          {celebration && (
+            <MatchCelebration name={celebration.name} onClose={() => setCelebration(null)}
+              onView={() => {
+                setCelebration(null)
+                setSaved(false)
+                setPage(matchesPage)
+              }} />
+          )}
+        </main>
+        {demo && <p className="demo-hint">デモ中の投稿・削除・返事は、このタブにだけ反映されます。</p>}
+      </div>
       <div className="quick-actions">
         <button type="button" className="quick-action account-action" aria-label="アカウント・自分の投稿"
           disabled={sending} onClick={() => setPanel('account')}>

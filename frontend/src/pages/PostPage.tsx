@@ -23,6 +23,8 @@ export function PostPage({ draft, sending, error, onDraftChange, onPost }: PostP
       }}
     >
       <textarea
+        // showModal() uses the native autofocus attribute to select the initial focus.
+        ref={textarea => { textarea?.setAttribute('autofocus', '') }}
         aria-label="投稿本文"
         aria-describedby="post-hint post-count"
         aria-invalid={tooLong}

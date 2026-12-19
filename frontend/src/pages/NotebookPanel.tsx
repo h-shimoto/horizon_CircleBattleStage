@@ -17,6 +17,7 @@ export function NotebookPanel({ title, onClose, locked = false, children }: {
   return (
     <dialog ref={dialog} className="notebook-panel" aria-labelledby="panel-title"
       onCancel={event => {
+        if (event.target !== event.currentTarget) return
         event.preventDefault()
         if (!locked) onClose()
       }}>
