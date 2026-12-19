@@ -12,10 +12,11 @@ interface Props {
   sending: boolean
   demoPosts?: Post[]
   onDemoDelete: (postId: string) => void
+  onDeleted: () => void
 }
 
 // 投稿画面を開くたびに取得する。ユーザー切り替え時はApp側のkeyで履歴も破棄する。
-export function PostHistory({ userId, sending, demoPosts, onDemoDelete }: Props) {
+export function PostHistory({ userId, sending, demoPosts, onDemoDelete, onDeleted }: Props) {
   const [posts, setPosts] = useState<Post[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error' | 'unavailable'>(
     demoPosts ? 'ready' : 'loading',
@@ -56,6 +57,7 @@ export function PostHistory({ userId, sending, demoPosts, onDemoDelete }: Props)
         setPosts(previous => previous.filter(post => post.id !== selected.id))
       }
       setMessage('投稿を削除しました。')
+      onDeleted()
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 403) {
         setError('この投稿を削除する権限がありません。')

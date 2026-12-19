@@ -17,14 +17,14 @@ export function Brand() {
   )
 }
 
-export function Doodle({ page }: { page: 'post' | 'candidates' | 'matches' }) {
+export function Doodle({ page }: { page: 'home' | 'candidates' | 'matches' }) {
   return (
     <svg aria-hidden="true" className="doodle" viewBox="0 0 228 104" stroke="currentColor"
       strokeWidth="2.1" fill="none" strokeLinecap="round" strokeLinejoin="round">
       <path strokeWidth="1.6" strokeDasharray="4 5" d="M5 73C49 94 67 48 43 52S53 94 103 52" />
       <path d="m67 18 3 8 7 3-7 3-3 8-3-8-7-3 7-3Z" fill="var(--lemon)" />
       <path d="M204 58v12m-6-6h12M84 87v8m-4-4h8" stroke="#21816f" />
-      {page === 'post' && (
+      {page === 'home' && (
         <>
           <g transform="rotate(-7 135 61)">
             <path d="M94 79V35q0-8 8-8h61q8 0 8 8v44" fill="var(--mint)" />
