@@ -1,36 +1,99 @@
-// 取得が終わってから次を予約する。非表示中は止め、タブ復帰時はすぐに取り直す。
-export function watchVisible(refresh: (signal: AbortSignal) => Promise<void>, immediate = false) {
-  const controller = new AbortController()
-  const { signal } = controller
-  let timer: number | undefined
-  let busy = false
+const retryInterval = 10_000
 
-  function schedule() {
-    if (!signal.aborted && !document.hidden) timer = window.setTimeout(run, 5000)
-  }
+export function watchVisible(streamUrl: string, refresh: (signal: AbortSignal) => Promise<void>) {
+  function watch() {
+    const controller = new AbortController()
+    const { signal } = controller
+    let source: EventSource | undefined
+    let timer: number | undefined
+    let streamReady = false
+    let refreshFailed = false
+    let busy = false
+    let queued = false
 
-  async function run() {
-    if (busy || document.hidden || signal.aborted) return
-    busy = true
-    try {
-      await refresh(signal)
-    } finally {
-      busy = false
-      schedule()
+    function scheduleFallback() {
+      if (timer !== undefined || signal.aborted || busy || (streamReady && !refreshFailed)) return
+      timer = window.setTimeout(() => {
+        timer = undefined
+        if (!source || source.readyState === EventSource.CLOSED) connect()
+        void run()
+      }, retryInterval)
+    }
+
+    async function run() {
+      if (signal.aborted) return
+      if (busy) {
+        queued = true
+        return
+      }
+
+      window.clearTimeout(timer)
+      timer = undefined
+      busy = true
+      try {
+        await refresh(signal)
+        refreshFailed = false
+      } catch {
+        refreshFailed = true
+      } finally {
+        busy = false
+        if (queued && !signal.aborted) {
+          queued = false
+          void run()
+        } else {
+          scheduleFallback()
+        }
+      }
+    }
+
+    function connect() {
+      if (typeof EventSource === 'undefined') return
+      const connection = new EventSource(streamUrl)
+      source = connection
+
+      function changed() {
+        if (signal.aborted || source !== connection) return
+        streamReady = true
+        void run()
+      }
+
+      connection.addEventListener('changed', changed)
+      connection.onmessage = event => {
+        if (event.data === 'changed') changed()
+      }
+      connection.onerror = () => {
+        if (signal.aborted || source !== connection) return
+        streamReady = false
+        scheduleFallback()
+      }
+    }
+
+    connect()
+    scheduleFallback()
+    return {
+      refresh: run,
+      stop() {
+        controller.abort()
+        source?.close()
+        window.clearTimeout(timer)
+      },
     }
   }
 
+  let active: ReturnType<typeof watch> | undefined
   function visibilityChanged() {
-    window.clearTimeout(timer)
-    if (!document.hidden) void run()
+    active?.stop()
+    active = document.hidden ? undefined : watch()
   }
 
   document.addEventListener('visibilitychange', visibilityChanged)
-  if (immediate) void run()
-  else schedule()
-  return () => {
-    controller.abort()
-    window.clearTimeout(timer)
-    document.removeEventListener('visibilitychange', visibilityChanged)
+  visibilityChanged()
+  return {
+    refresh() { void active?.refresh() },
+    stop() {
+      document.removeEventListener('visibilitychange', visibilityChanged)
+      active?.stop()
+      active = undefined
+    },
   }
 }

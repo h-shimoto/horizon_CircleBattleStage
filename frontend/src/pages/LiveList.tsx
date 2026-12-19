@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ApiError, fetchCandidates, fetchMatches, saveReply } from '../matchingApi'
+import { ApiError, apiUrl, fetchCandidates, fetchMatches, saveReply } from '../matchingApi'
 import type { Candidate, Match, Reply } from '../matchingApi'
 import { watchVisible } from '../watchVisible'
 import { CandidatesPage } from './CandidatesPage'
@@ -23,6 +23,7 @@ export function LiveList({ userId, page, onMatch }: Props) {
   const [error, setError] = useState('')
   const [pending, setPending] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
+  const candidateRefresh = useRef<(() => void) | null>(null)
   const sending = useRef(false)
   const matchCheck = useRef<AbortController | null>(null)
   const label = page === 'candidates' ? '候補一覧' : 'マッチ一覧'
@@ -34,15 +35,13 @@ export function LiveList({ userId, page, onMatch }: Props) {
   }, [page, userId])
 
   useEffect(() => {
-    if (list.kind !== 'loading') return
+    if (page !== 'matches' || list.kind !== 'loading') return
     const controller = new AbortController()
     const signal = controller.signal
     async function load() {
       try {
-        const result: ListState = page === 'candidates'
-          ? { kind: 'candidates', items: await fetchCandidates(userId, signal) }
-          : { kind: 'matches', items: await fetchMatches(userId, signal) }
-        if (!signal.aborted) setList(result)
+        const items = await fetchMatches(userId, signal)
+        if (!signal.aborted) setList({ kind: 'matches', items })
       } catch {
         if (!signal.aborted) setList({ kind: 'error' })
       }
@@ -52,18 +51,28 @@ export function LiveList({ userId, page, onMatch }: Props) {
   }, [list.kind, page, userId])
 
   useEffect(() => {
-    if (list.kind !== 'candidates' || pending) return
-    return watchVisible(async signal => {
+    if (page !== 'candidates' || pending) return
+    const query = new URLSearchParams({ user_id: userId })
+    const watcher = watchVisible(apiUrl + '/candidates/stream?' + query, async signal => {
       try {
         const items = await fetchCandidates(userId, signal)
         if (signal.aborted || sending.current) return
         setList({ kind: 'candidates', items })
         setStale(false)
-      } catch {
-        if (!signal.aborted) setStale(true)
+      } catch (error) {
+        if (!signal.aborted && !sending.current) {
+          setList(previous => previous.kind === 'candidates' ? previous : { kind: 'error' })
+          setStale(true)
+        }
+        throw error
       }
     })
-  }, [list.kind, pending, userId])
+    candidateRefresh.current = watcher.refresh
+    return () => {
+      candidateRefresh.current = null
+      watcher.stop()
+    }
+  }, [page, pending, userId])
 
   async function checkMatch(to: string, signal: AbortSignal) {
     try {
@@ -113,12 +122,13 @@ export function LiveList({ userId, page, onMatch }: Props) {
             setError('')
             setStale(false)
             setList({ kind: 'loading' })
+            if (page === 'candidates') candidateRefresh.current?.()
           }}>{label}を再読み込み</button>
       </div>
       {list.kind === 'loading' && <p role="status">{label}を読み込んでいます…</p>}
       {list.kind === 'error' && <p role="alert">{label}を取得できませんでした。APIの接続を確認してください。</p>}
       {error && <p role="alert">{error}</p>}
-      {stale && <p role="status">候補の自動更新を再試行しています。前回の候補を表示中です。</p>}
+      {stale && list.kind === 'candidates' && <p role="status">候補の自動更新を再試行しています。前回の候補を表示中です。</p>}
       {notice && <p role="status">{notice}</p>}
       {list.kind === 'candidates' && (
         <CandidatesPage candidates={list.items} onReply={reply} pending={pending} />
