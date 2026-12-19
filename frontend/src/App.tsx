@@ -8,7 +8,6 @@ import { CandidatesPage } from './pages/CandidatesPage'
 import { MatchesPage } from './pages/MatchesPage'
 import { LiveList } from './pages/LiveList'
 import { MatchCelebration } from './pages/MatchCelebration'
-import { FeedPage } from './pages/FeedPage'
 import { NotebookPanel } from './pages/NotebookPanel'
 import { apiUrl, type Match, type Reply } from './matchingApi'
 import './pages.css'
@@ -16,10 +15,11 @@ import './effects.css'
 import './home.css'
 
 const pages = [
-  { id: 'home', label: 'ホーム', title: 'みんなの投稿', hint: '部員の「やってみたい」を見てみよう。' },
   { id: 'candidates', label: '候補', title: '興味が近い部員', hint: 'お互いの投稿を見比べて、話してみたい人を探そう。' },
   { id: 'matches', label: 'マッチ', title: 'マッチした部員', hint: 'Discordで、最初のひとことを送ってみよう。' },
 ] as const
+
+const [candidatesPage, matchesPage] = pages
 
 type Page = (typeof pages)[number]
 
@@ -100,7 +100,7 @@ export default function App() {
 }
 
 function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo: boolean }) {
-  const [page, setPage] = useState<Page>(pages[0])
+  const [page, setPage] = useState<Page>(candidatesPage)
   const [userId, setUserId] = useState(users[0].id)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [sending, setSending] = useState(false)
@@ -108,7 +108,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
   const [postError, setPostError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [panel, setPanel] = useState<'compose' | 'account' | null>(null)
-  const [feedVersion, setFeedVersion] = useState(0)
+  const [candidateVersion, setCandidateVersion] = useState(0)
   const [demoState, setDemoState] = useState(initialDemo)
   const [celebration, setCelebration] = useState<Match | null>(null)
   const lists = demo ? demoLists(demoState, userId) : null
@@ -136,9 +136,9 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
       setDemoState(previous => addDemoPost(previous, userId, newPost))
     }
     setDrafts(previous => ({ ...previous, [userId]: '' }))
-    setFeedVersion(previous => previous + 1)
+    setCandidateVersion(previous => previous + 1)
     setPanel(null)
-    setPage(pages[0])
+    setPage(candidatesPage)
     setSaved(true)
   }
 
@@ -193,10 +193,10 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
           <Doodle page={page.id} />
         </div>
         {saved && <p role="status">投稿を保存しました。</p>}
-        {!demo && page.id !== 'home' && (
-          <LiveList key={page.id} userId={userId} page={page.id} onMatch={setCelebration} />
+        {!demo && (
+          <LiveList key={page.id === 'candidates' ? `candidates-${candidateVersion}` : page.id}
+            userId={userId} page={page.id} onMatch={setCelebration} />
         )}
-        {page.id === 'home' && <FeedPage key={feedVersion} users={users} demoPosts={demo ? demoState.posts : undefined} />}
         {panel === 'compose' && (
           <NotebookPanel title="投稿を書く" onClose={() => setPanel(null)} locked={sending}>
             <p id="post-hint">気になる技術や作りたいものを書こう。</p>
@@ -214,7 +214,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
             <PostHistory userId={userId} sending={sending}
               demoPosts={demo ? demoState.posts[userId] : undefined}
               onDemoDelete={id => setDemoState(previous => deleteDemoPost(previous, userId, id))}
-              onDeleted={() => setFeedVersion(previous => previous + 1)} />
+              onDeleted={() => setCandidateVersion(previous => previous + 1)} />
           </NotebookPanel>
         )}
         {lists && page.id === 'candidates' && <CandidatesPage candidates={lists.candidates} onReply={demoReply} />}
@@ -224,7 +224,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
             onView={() => {
               setCelebration(null)
               setSaved(false)
-              setPage(pages[2])
+              setPage(matchesPage)
             }} />
         )}
       </main>

@@ -1,34 +1,4 @@
 .app-layout { margin-bottom: 7.5rem; }
-.page-menu [data-tab="home"] { background: var(--peach); }
-
-.feed-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: .65rem;
-  flex-wrap: wrap;
-  margin-bottom: 1rem;
-  font-size: .86rem;
-}
-.feed-toolbar p { margin-right: auto; }
-.feed-toolbar button { min-height: 2.35rem; }
-
-.feed-list { display: grid; gap: 1rem; padding: 0; list-style: none; }
-.feed-post {
-  min-width: 0;
-  border: var(--stroke);
-  border-radius: .85rem;
-  box-shadow: 2px 3px #e5d8bd;
-  background: #fffef7;
-  padding: 1.1rem 1.25rem;
-}
-.feed-post .member-avatar { width: 2.55rem; font-size: 1.15rem; }
-.feed-post .member-heading h2 { font-size: 1.04rem; }
-.feed-post > p {
-  margin-top: .8rem;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 
 .quick-actions {
   position: fixed;
@@ -76,8 +46,3 @@
 .panel-close { width: 2.75rem; height: 2.75rem; flex: none; background: #fffcf4; }
 .notebook-panel #post-hint { margin-bottom: .8rem; color: var(--muted); }
 .notebook-panel .post-history { margin-top: 0; }
-
-@media (max-width: 540px) {
-  .feed-post { padding-inline: .85rem; }
-  .feed-post > p { font-size: .96rem; }
-}

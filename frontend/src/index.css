@@ -184,7 +184,7 @@ h1 {
   .user-switch > .member-avatar { left: .25rem; width: 1.7rem; font-size: .85rem; }
   .user-switch > svg { right: .45rem; }
   .page-menu { padding: 0 .85rem 0 1.5rem; gap: .38rem; }
-  .page-menu button { font-size: .93rem; width: 33.33%; gap: .3em; height: 2.75rem; }
+  .page-menu button { font-size: .93rem; flex: 1; width: auto; gap: .3em; height: 2.75rem; }
   .page-menu button[aria-current] { height: 3rem; }
   .page-heading { position: relative; gap: .4rem; }
   .page-heading p { font-size: .85rem; }
