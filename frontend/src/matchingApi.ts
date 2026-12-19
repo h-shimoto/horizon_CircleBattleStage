@@ -67,7 +67,14 @@ export async function deletePost(userId: string, postId: string) {
 }
 
 export async function fetchCandidates(userId: string, signal: AbortSignal): Promise<Candidate[]> {
-  const rows = await getList('/candidates', userId, signal)
+  return parseCandidates(await getList('/candidates', userId, signal))
+}
+
+export async function fetchReceivedLikes(userId: string, signal: AbortSignal): Promise<Candidate[]> {
+  return parseCandidates(await getList('/likes/received', userId, signal))
+}
+
+function parseCandidates(rows: unknown[]): Candidate[] {
   return rows.map(row => {
     const item = row as Record<string, unknown>
     if (!item || !hasText(item.user_id) || !hasText(item.name) ||
