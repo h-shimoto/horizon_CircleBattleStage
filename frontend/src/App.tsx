@@ -14,11 +14,10 @@ import { apiUrl, type Match, type Reply } from './matchingApi'
 import './pages.css'
 import './effects.css'
 import './home.css'
-import './muji.css'
 
 const pages = [
   { id: 'candidates', label: '候補', title: '興味が近い部員', hint: 'お互いの投稿を見比べて、話してみたい人を探そう。' },
-  { id: 'received', label: 'いいねされた', title: 'あなたに興味がある部員', hint: '話してみたいを送ってくれた部員に返事をしよう。' },
+  { id: 'received', label: 'リクエスト', title: 'リクエスト', hint: '「話してみたい」を送ってくれた部員に返事をしよう。' },
   { id: 'matches', label: 'マッチ', title: 'マッチした部員', hint: 'Discordで、最初のひとことを送ってみよう。' },
 ] as const
 
@@ -196,7 +195,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
               }}>
               <Icon name={item.id} />{item.label}
               {item.id === 'received' && receivedCount > 0 && (
-                <span className="match-notification-badge" aria-label={`未回答のいいね${receivedCount}人`}>{receivedCount}</span>
+                <span className="match-notification-badge" aria-label={`未回答のリクエスト${receivedCount}人`}>{receivedCount}</span>
               )}
               {item.id === 'matches' && unreadCount > 0 && (
                 <span className="match-notification-badge" aria-label={`未読マッチ${unreadCount}人`}>{unreadCount}</span>
@@ -210,7 +209,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
               <h1>{page.title}</h1>
               <p id="page-hint">{page.hint}</p>
             </div>
-            <Doodle page={page.id === 'received' ? 'matches' : page.id} />
+            <Doodle page={page.id} />
           </div>
           {saved && <p role="status">投稿を保存しました。</p>}
           {!demo && (
@@ -235,7 +234,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
             </NotebookPanel>
           )}
           {panel === 'account' && (
-            <NotebookPanel title={users.find(user => user.id === userId)!.name + 'のアカウント'}
+            <NotebookPanel title={users.find(user => user.id === userId)!.name + 'のノート'}
               onClose={() => setPanel(null)}>
               <PostHistory userId={userId} sending={sending}
                 demoPosts={demo ? demoState.posts[userId] : undefined}
@@ -262,9 +261,9 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
           title="リクエストした人" aria-haspopup="dialog" disabled={sending} onClick={() => setPanel('sent')}>
           <Icon name="thumbUp" />
         </button>
-        <button type="button" className="quick-action account-action" aria-label="アカウント・自分の投稿"
+        <button type="button" className="quick-action account-action" aria-label="自分の投稿" title="自分の投稿" aria-haspopup="dialog"
           disabled={sending} onClick={() => setPanel('account')}>
-          <Icon name="account" />
+          <Icon name="book" />
         </button>
         <button type="button" className="quick-action compose-action" aria-label="新しい投稿"
           disabled={sending} onClick={() => {

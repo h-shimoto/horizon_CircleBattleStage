@@ -37,7 +37,7 @@ export function PostPage({ draft, sending, error, onDraftChange, onPost }: PostP
       <div className="compose-footer">
         <div id="post-count" className="post-count" data-over={tooLong}>
           <svg aria-hidden="true" viewBox="0 0 32 32">
-            <circle cx="16" cy="16" r="13" stroke="#e7dfcd" />
+            <circle cx="16" cy="16" r="13" stroke="var(--line)" />
             <circle cx="16" cy="16" r="13" pathLength={limit} strokeDasharray={limit}
               strokeDashoffset={Math.max(0, limit - count)} stroke="currentColor" />
           </svg>

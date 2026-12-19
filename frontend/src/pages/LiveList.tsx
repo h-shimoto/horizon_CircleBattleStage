@@ -34,7 +34,7 @@ export function LiveList({ userId, page, onMatch, onUnreadCount, onReceivedCount
   const refreshList = useRef<(() => void) | null>(null)
   const sending = useRef(false)
   const session = useRef<AbortController | null>(null)
-  const label = page === 'received' ? 'いいねされた一覧' : page === 'candidates' ? '候補一覧' : 'マッチ一覧'
+  const label = page === 'received' ? 'リクエスト一覧' : page === 'candidates' ? '候補一覧' : 'マッチ一覧'
 
   useLayoutEffect(() => {
     const controller = new AbortController()

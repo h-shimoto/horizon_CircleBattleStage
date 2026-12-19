@@ -1,68 +1,51 @@
 export function Brand() {
   return (
     <div className="brand">
-      <svg viewBox="0 0 70 58" aria-hidden="true" stroke="currentColor" strokeWidth="2.3" strokeLinejoin="round">
-        <g transform="rotate(-9 25 23)">
-          <path fill="var(--mint)" d="M14 6h21q10 0 10 10v11q0 9-10 9H20L9 43l1-8Q4 33 4 26V16Q4 6 14 6Z" />
-          <path d="m19 15-6 6 6 5m10-11 6 6-6 5" fill="none" strokeLinecap="round" />
+      <svg viewBox="0 0 80 80" aria-hidden="true" fill="none" strokeWidth="7">
+        <defs>
+          <linearGradient id="brand-warm" x2=".35" y2="1">
+            <stop stopColor="#ff984b" /><stop offset="1" stopColor="#ec477f" />
+          </linearGradient>
+          <linearGradient id="brand-cool" x2=".4" y2="1">
+            <stop stopColor="#40b7f7" /><stop offset="1" stopColor="#365dea" />
+          </linearGradient>
+          <linearGradient id="brand-left" x2="0" y2="1">
+            <stop stopColor="#ffb443" /><stop offset=".42" stopColor="#fc805e" /><stop offset="1" stopColor="#3269ed" />
+          </linearGradient>
+          <linearGradient id="brand-right" x2="0" y2="1">
+            <stop stopColor="#5965e9" /><stop offset="1" stopColor="#984de0" />
+          </linearGradient>
+        </defs>
+        <path stroke="url(#brand-warm)" d="M27 24v-9a11 11 0 0 0-22 0v12c0 22 20 35 32 17" />
+        <path stroke="url(#brand-right)" d="M43 36c12-18 32-5 32 17v12a11 11 0 0 1-22 0v-9" />
+        <path stroke="url(#brand-left)" d="M37 36C25 18 5 31 5 53v12a11 11 0 0 0 22 0v-9" />
+        <path stroke="url(#brand-cool)" d="M53 24v-9a11 11 0 0 1 22 0v12c0 22-20 35-32 17" />
+        <g strokeWidth="2.4" strokeLinecap="round">
+          <path stroke="#f17867" d="M21 39v.5m8-.5v.5m-7 4q3 3 6 0" />
+          <path stroke="#5d65da" d="M51 39v.5m8-.5v.5m-7 4q3 3 6 0" />
         </g>
-        <g transform="rotate(8 46 35)">
-          <path fill="var(--peach)" d="M35 21h21q9 0 9 9v9q0 7-6 9l1 6-10-5H35q-9 0-9-9V30q0-9 9-9Z" />
-          <path d="M38 31v3m15-3v3m-12 4q4 5 9 0" fill="none" strokeLinecap="round" />
-        </g>
-        <path d="m54 2 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="var(--lemon)" strokeWidth="1.6" />
       </svg>
       <span>Connect <b>Hack</b></span>
     </div>
   )
 }
 
-export function Doodle({ page }: { page: 'home' | 'candidates' | 'matches' }) {
+export function Doodle({ page }: { page: 'candidates' | 'received' | 'matches' }) {
   return (
-    <svg aria-hidden="true" className="doodle" viewBox="0 0 228 104" stroke="currentColor"
-      strokeWidth="2.1" fill="none" strokeLinecap="round" strokeLinejoin="round">
-      <path strokeWidth="1.6" strokeDasharray="4 5" d="M5 73C49 94 67 48 43 52S53 94 103 52" />
-      <path d="m67 18 3 8 7 3-7 3-3 8-3-8-7-3 7-3Z" fill="var(--lemon)" />
-      <path d="M204 58v12m-6-6h12M84 87v8m-4-4h8" stroke="#21816f" />
-      {page === 'home' && (
-        <>
-          <g transform="rotate(-7 135 61)">
-            <path d="M94 79V35q0-8 8-8h61q8 0 8 8v44" fill="var(--mint)" />
-            <rect x="101" y="34" width="63" height="40" rx="3" fill="#fffcf0" />
-            <path d="M85 79h95q-1 10-10 10H96q-9 0-11-10Z" fill="var(--peach)" />
-            <path d="M123 79v4h19v-4M119 49v4m27-4v4m-20 5q6 8 13 0" />
-            <path stroke="var(--peach)" strokeWidth="4" d="M113 59h6m27 0h6" />
-          </g>
-          <path fill="var(--sky)" d="m162 19 57-14-26 38-8-15-11 6 3-11Z" />
-          <path d="m174 34 11-6 34-23-42 18" />
-          <path d="m88 14 5 6m8-12 1 8" strokeWidth="3" stroke="#db784b" />
-        </>
-      )}
-      {page === 'candidates' && (
-        <>
-          <g transform="rotate(-8 120 45)">
-            <rect x="87" y="15" width="73" height="54" rx="19" fill="var(--sky)" />
-            <path d="M101 66 95 79l24-10" fill="var(--sky)" />
-            <path d="M108 36v5m26-5v5m-20 4q7 9 14 0" />
-          </g>
-          <g transform="rotate(8 162 65)">
-            <rect x="132" y="39" width="60" height="44" rx="16" fill="var(--peach)" />
-            <path d="m179 81 7 11-20-9" fill="var(--peach)" />
-            <path d="M150 55v4m24-4v4m-18 5q6 7 12 0" />
-          </g>
-          <path d="m176 22 4-10m6 16 9-6" />
-        </>
-      )}
-      {page === 'matches' && (
-        <g transform="rotate(-6 140 52)">
-          <path d="m92 43 44-32q5-4 10 0l43 32v46H92Z" fill="var(--mint)" />
-          <rect x="102" y="24" width="77" height="52" rx="4" fill="#fffdf4" />
-          <path d="m92 43 49 29 48-29v46H92Z" fill="var(--mint)" />
-          <path d="m92 89 43-27q5-3 11 0l43 27" fill="var(--mint)" />
-          <path d="M141 54q-23-15-12-21 6-3 12 4 6-7 12-4 11 6-12 21Z" fill="var(--peach)" />
-          <path d="m185 27 6-8m0 16 10-4" />
-        </g>
-      )}
+    <svg aria-hidden="true" className="doodle" viewBox="0 0 178 80" fill="none">
+      <path d="M2 52q27 12 19-7c-6-10-17 11 12 9M142 26q35-15 30 5t-16-1" stroke="#a99cf4" strokeWidth="2" strokeDasharray="3 4" />
+      <path d="M31 3q1 9 9 10-8 1-9 10-1-9-9-10 8-1 9-10M146 50q2 12 12 13-10 2-12 13-2-11-12-13 10-1 12-13" fill="#ffb543" />
+      <g transform="rotate(-10 66 36)">
+        <path fill="url(#brand-warm)" d="M35 35a31 25 0 1 1 31 25l-19 7 3-11q-15-7-15-21" />
+        <path stroke="white" strokeWidth="4" strokeLinecap="round" d="M58 30v2m18-2v2M61 40q6 7 12 0" />
+      </g>
+      <g transform="rotate(9 115 44)">
+        <path fill="url(#brand-cool)" stroke="#f6f8ff" strokeWidth="3" d="M145 43a31 25 0 1 0-31 25l19 7-3-11q15-7 15-21" />
+        <path stroke="white" strokeWidth="4" strokeLinecap="round" d="M102 38v2m18-2v2m-15 8q6 7 12 0" />
+      </g>
+      {page === 'matches'
+        ? <path fill="#ea4678" d="M104 17Q86 6 96 2q6-2 8 4 3-6 8-4 10 4-8 15" />
+        : <path stroke="#8360e8" strokeWidth="3" strokeLinecap="round" d="m100 12 2-8m5 11 7-6" />}
     </svg>
   )
 }
