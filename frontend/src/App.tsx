@@ -9,7 +9,8 @@ import { MatchesPage } from './pages/MatchesPage'
 import { LiveList } from './pages/LiveList'
 import { MatchCelebration } from './pages/MatchCelebration'
 import { NotebookPanel } from './pages/NotebookPanel'
-import { apiUrl, type Match, type Reply } from './matchingApi'
+import { apiUrl, fetchReceivedLikes, type Match, type Reply } from './matchingApi'
+import { watchVisible } from './watchVisible'
 import './pages.css'
 import './effects.css'
 import './home.css'
@@ -17,10 +18,11 @@ import './muji.css'
 
 const pages = [
   { id: 'candidates', label: '候補', title: '興味が近い部員', hint: 'お互いの投稿を見比べて、話してみたい人を探そう。' },
+  { id: 'received', label: 'いいねされた', title: 'あなたに興味がある部員', hint: '話してみたいを送ってくれた部員に返事をしよう。' },
   { id: 'matches', label: 'マッチ', title: 'マッチした部員', hint: 'Discordで、最初のひとことを送ってみよう。' },
 ] as const
 
-const [candidatesPage, matchesPage] = pages
+const [candidatesPage, , matchesPage] = pages
 
 type Page = (typeof pages)[number]
 
@@ -113,6 +115,20 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
   const [demoState, setDemoState] = useState(initialDemo)
   const [celebration, setCelebration] = useState<Match | null>(null)
   const lists = demo ? demoLists(demoState, userId) : null
+  const [receivedCount, setReceivedCount] = useState<{ userId: string, count: number } | null>(null)
+  const countRefresh = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    if (demo) return
+    const query = new URLSearchParams({ user_id: userId })
+    const watcher = watchVisible(apiUrl + '/likes/received/stream?' + query, async signal => {
+      const items = await fetchReceivedLikes(userId, signal)
+      if (!signal.aborted) setReceivedCount({ userId, count: items.length })
+    })
+    countRefresh.current = watcher.refresh
+    watcher.refresh()
+    return () => { countRefresh.current = null; watcher.stop() }
+  }, [demo, userId])
+  const count = lists?.received.length ?? (receivedCount?.userId === userId ? receivedCount.count : 0)
 
   async function post(text: string) {
     if (postInFlight.current) return
@@ -183,6 +199,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
                 setPage(item)
               }}>
               <Icon name={item.id} />{item.label}
+              {item.id === 'received' && count > 0 && <span className="received-count" aria-label={`${count}件の未回答`}>{count}</span>}
             </button>
           ))}
         </nav>
@@ -192,12 +209,12 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
               <h1>{page.title}</h1>
               <p id="page-hint">{page.hint}</p>
             </div>
-            <Doodle page={page.id} />
+            <Doodle page={page.id === 'received' ? 'matches' : page.id} />
           </div>
           {saved && <p role="status">投稿を保存しました。</p>}
           {!demo && (
             <LiveList key={page.id === 'candidates' ? `candidates-${candidateVersion}` : page.id}
-              userId={userId} page={page.id} onMatch={setCelebration} />
+              userId={userId} page={page.id} onMatch={setCelebration} onReplySaved={() => countRefresh.current?.()} />
           )}
           {panel === 'compose' && (
             <NotebookPanel title="投稿を書く" onClose={() => setPanel(null)} locked={sending}>
@@ -220,6 +237,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
             </NotebookPanel>
           )}
           {lists && page.id === 'candidates' && <CandidatesPage candidates={lists.candidates} onReply={demoReply} />}
+          {lists && page.id === 'received' && <CandidatesPage received candidates={lists.received} onReply={demoReply} />}
           {lists && page.id === 'matches' && <MatchesPage matches={lists.matches} />}
           {celebration && (
             <MatchCelebration name={celebration.name} onClose={() => setCelebration(null)}
