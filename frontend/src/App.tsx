@@ -13,6 +13,7 @@ import { apiUrl, type Match, type Reply } from './matchingApi'
 import './pages.css'
 import './effects.css'
 import './home.css'
+import './muji.css'
 
 const pages = [
   { id: 'candidates', label: '候補', title: '興味が近い部員', hint: 'お互いの投稿を見比べて、話してみたい人を探そう。' },
