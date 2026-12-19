@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { addDemoPost, deleteDemoPost, demoLists, demoUsers, initialDemo, replyInDemo, type Member } from './demoUsers'
 import { Icon } from './Icon'
 import { Brand, Doodle } from './NotebookArt'
@@ -110,6 +110,9 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
   const [saved, setSaved] = useState(false)
   const [panel, setPanel] = useState<'compose' | 'account' | null>(null)
   const [candidateVersion, setCandidateVersion] = useState(0)
+  const [unread, setUnread] = useState<{ userId: string, count: number } | null>(null)
+  const unreadCount = unread?.userId === userId ? unread.count : 0
+  const onUnreadCount = useCallback((count: number) => setUnread({ userId, count }), [userId])
   const [demoState, setDemoState] = useState(initialDemo)
   const [celebration, setCelebration] = useState<Match | null>(null)
   const lists = demo ? demoLists(demoState, userId) : null
@@ -162,6 +165,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
             <span aria-hidden="true" className="member-avatar">{[...users.find(user => user.id === userId)!.name][0]}</span>
             <span className="sr-only">操作するユーザー</span>
             <select value={userId} disabled={sending} onChange={event => {
+              setUnread(null)
               setUserId(event.target.value)
               setCelebration(null)
               setPostError(null)
@@ -183,6 +187,9 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
                 setPage(item)
               }}>
               <Icon name={item.id} />{item.label}
+              {item.id === 'matches' && unreadCount > 0 && (
+                <span className="match-notification-badge" aria-label={`未読マッチ${unreadCount}人`}>{unreadCount}</span>
+              )}
             </button>
           ))}
         </nav>
@@ -197,7 +204,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
           {saved && <p role="status">投稿を保存しました。</p>}
           {!demo && (
             <LiveList key={page.id === 'candidates' ? `candidates-${candidateVersion}` : page.id}
-              userId={userId} page={page.id} onMatch={setCelebration} />
+              userId={userId} page={page.id} onMatch={setCelebration} onUnreadCount={onUnreadCount} />
           )}
           {panel === 'compose' && (
             <NotebookPanel title="投稿を書く" onClose={() => setPanel(null)} locked={sending}>
