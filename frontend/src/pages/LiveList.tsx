@@ -54,7 +54,7 @@ export function LiveList({ userId, page, onMatch, onReplySaved }: Props) {
   useEffect(() => {
     if (page === 'matches' || pending) return
     const query = new URLSearchParams({ user_id: userId })
-    const watcher = watchVisible(apiUrl + (page === 'received' ? '/likes/received/stream?' : '/candidates/stream?') + query, async signal => {
+    const watcher = watchVisible(apiUrl + '/candidates/stream?' + query, async signal => {
       try {
         const items = await (page === 'received' ? fetchReceivedLikes : fetchCandidates)(userId, signal)
         if (signal.aborted || sending.current) return
