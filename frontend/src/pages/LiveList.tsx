@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ApiError, apiUrl, fetchCandidates, fetchMatches, saveReply } from '../matchingApi'
+import { ApiError, apiUrl, fetchCandidates, fetchReceivedLikes, fetchMatches, saveReply } from '../matchingApi'
 import type { Candidate, Match, Reply } from '../matchingApi'
 import { watchVisible } from '../watchVisible'
 import { CandidatesPage } from './CandidatesPage'
@@ -12,12 +12,13 @@ type ListState =
 
 interface Props {
   userId: string
-  page: 'candidates' | 'matches'
+  page: 'candidates' | 'received' | 'matches'
   onMatch: (match: Match) => void
+  onReplySaved?: () => void
 }
 
 // App側でユーザー・画面ごとにマウントし直し、前の部員の一覧を引き継がない。
-export function LiveList({ userId, page, onMatch }: Props) {
+export function LiveList({ userId, page, onMatch, onReplySaved }: Props) {
   const [list, setList] = useState<ListState>({ kind: 'loading' })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -26,7 +27,7 @@ export function LiveList({ userId, page, onMatch }: Props) {
   const candidateRefresh = useRef<(() => void) | null>(null)
   const sending = useRef(false)
   const matchCheck = useRef<AbortController | null>(null)
-  const label = page === 'candidates' ? '候補一覧' : 'マッチ一覧'
+  const label = page === 'received' ? 'いいねされた一覧' : page === 'candidates' ? '候補一覧' : 'マッチ一覧'
 
   useLayoutEffect(() => {
     const controller = new AbortController()
@@ -51,11 +52,11 @@ export function LiveList({ userId, page, onMatch }: Props) {
   }, [list.kind, page, userId])
 
   useEffect(() => {
-    if (page !== 'candidates' || pending) return
+    if (page === 'matches' || pending) return
     const query = new URLSearchParams({ user_id: userId })
-    const watcher = watchVisible(apiUrl + '/candidates/stream?' + query, async signal => {
+    const watcher = watchVisible(apiUrl + (page === 'received' ? '/likes/received/stream?' : '/candidates/stream?') + query, async signal => {
       try {
-        const items = await fetchCandidates(userId, signal)
+        const items = await (page === 'received' ? fetchReceivedLikes : fetchCandidates)(userId, signal)
         if (signal.aborted || sending.current) return
         setList({ kind: 'candidates', items })
         setStale(false)
@@ -68,6 +69,7 @@ export function LiveList({ userId, page, onMatch }: Props) {
       }
     })
     candidateRefresh.current = watcher.refresh
+    watcher.refresh()
     return () => {
       candidateRefresh.current = null
       watcher.stop()
@@ -94,6 +96,7 @@ export function LiveList({ userId, page, onMatch }: Props) {
     try {
       const result = await saveReply(userId, to, answer)
       setList({ kind: 'candidates', items: list.items.filter(item => item.id !== to) })
+      onReplySaved?.()
       setNotice(result === 'answered' ? 'この相手にはすでに返事をしています。' : '返事を保存しました。')
       if (result === 'saved' && answer === 'like' && signal && !signal.aborted) {
         void checkMatch(to, signal)
@@ -115,23 +118,23 @@ export function LiveList({ userId, page, onMatch }: Props) {
   return (
     <>
       <div className="list-controls">
-        {page === 'candidates' && <span>自動更新</span>}
+        {page !== 'matches' && <span>自動更新</span>}
         <button type="button" className="action-button secondary-action"
           disabled={pending !== null || list.kind === 'loading'} onClick={() => {
             setNotice('')
             setError('')
             setStale(false)
             setList({ kind: 'loading' })
-            if (page === 'candidates') candidateRefresh.current?.()
+            if (page !== 'matches') candidateRefresh.current?.()
           }}>{label}を再読み込み</button>
       </div>
       {list.kind === 'loading' && <p role="status">{label}を読み込んでいます…</p>}
       {list.kind === 'error' && <p role="alert">{label}を取得できませんでした。APIの接続を確認してください。</p>}
       {error && <p role="alert">{error}</p>}
-      {stale && list.kind === 'candidates' && <p role="status">候補の自動更新を再試行しています。前回の候補を表示中です。</p>}
+      {stale && list.kind === 'candidates' && <p role="status">{label}の自動更新を再試行しています。前回の一覧を表示中です。</p>}
       {notice && <p role="status">{notice}</p>}
       {list.kind === 'candidates' && (
-        <CandidatesPage candidates={list.items} onReply={reply} pending={pending} />
+        <CandidatesPage received={page === 'received'} candidates={list.items} onReply={reply} pending={pending} />
       )}
       {list.kind === 'matches' && <MatchesPage matches={list.items} />}
     </>
