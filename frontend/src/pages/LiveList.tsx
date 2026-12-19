@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError, apiUrl, fetchCandidates, fetchReceivedLikes, fetchMatches, markMatchesSeen, saveReply } from '../matchingApi'
 import type { Candidate, Match, Reply } from '../matchingApi'
 import { watchVisible } from '../watchVisible'
@@ -15,11 +15,14 @@ interface Props {
   page: 'candidates' | 'received' | 'matches'
   onMatch: (match: Match) => void
   onUnreadCount: (count: number) => void
+  onRefresh?: () => void
   onReceivedCount: (count: number) => void
 }
 
 // App側でユーザー・画面ごとにマウントし直し、前の部員の一覧を引き継がない。
-export function LiveList({ userId, page, onMatch, onUnreadCount, onReceivedCount }: Props) {
+export function LiveList({ userId, page, onMatch, onUnreadCount, onReceivedCount, onRefresh }: Props) {
+  // 返事待ちのパネルにも既存の変更通知を渡す。開閉時にストリームは張り直さない。
+  const notifyRefresh = useEffectEvent(() => onRefresh?.())
   const [list, setList] = useState<ListState>({ kind: 'loading' })
   const [notice, setNotice] = useState('')
   const [seenError, setSeenError] = useState(false)
@@ -90,6 +93,7 @@ export function LiveList({ userId, page, onMatch, onUnreadCount, onReceivedCount
     let badge: AbortController | undefined
     let receivedBadge: AbortController | undefined
     const watcher = watchVisible(apiUrl + '/candidates/stream?' + query, async signal => {
+      notifyRefresh()
       try {
         if (page !== 'received') {
           receivedBadge?.abort()

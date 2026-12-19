@@ -3,6 +3,7 @@ import { addDemoPost, deleteDemoPost, demoLists, demoUsers, initialDemo, replyIn
 import { Icon } from './Icon'
 import { Brand, Doodle } from './NotebookArt'
 import { PostPage } from './pages/PostPage'
+import { SentLikes } from './pages/SentLikes'
 import { PostHistory } from './pages/PostHistory'
 import { CandidatesPage } from './pages/CandidatesPage'
 import { MatchesPage } from './pages/MatchesPage'
@@ -109,7 +110,8 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
   const postInFlight = useRef(false)
   const [postError, setPostError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
-  const [panel, setPanel] = useState<'compose' | 'account' | null>(null)
+  const [panel, setPanel] = useState<'compose' | 'account' | 'sent' | null>(null)
+  const [sentVersion, setSentVersion] = useState(0)
   const [candidateVersion, setCandidateVersion] = useState(0)
   const [unread, setUnread] = useState<{ userId: string, count: number } | null>(null)
   const unreadCount = unread?.userId === userId ? unread.count : 0
@@ -213,7 +215,8 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
           {saved && <p role="status">投稿を保存しました。</p>}
           {!demo && (
             <LiveList key={page.id === 'candidates' ? `candidates-${candidateVersion}` : page.id}
-              userId={userId} page={page.id} onMatch={setCelebration} onUnreadCount={onUnreadCount} onReceivedCount={onReceivedCount} />
+              userId={userId} page={page.id} onMatch={setCelebration} onUnreadCount={onUnreadCount} onReceivedCount={onReceivedCount}
+              onRefresh={panel === 'sent' ? () => setSentVersion(v => v + 1) : undefined} />
           )}
           {panel === 'compose' && (
             <NotebookPanel title="投稿を書く" onClose={() => setPanel(null)} locked={sending}>
@@ -224,6 +227,11 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
                   setDrafts(previous => ({ ...previous, [userId]: text }))
                 }}
                 onPost={post} />
+            </NotebookPanel>
+          )}
+          {panel === 'sent' && (
+            <NotebookPanel title="リクエストした人" onClose={() => setPanel(null)}>
+              <SentLikes userId={userId} version={sentVersion} demoLikes={lists?.sent} />
             </NotebookPanel>
           )}
           {panel === 'account' && (
@@ -250,6 +258,10 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
         {demo && <p className="demo-hint">デモ中の投稿・削除・返事は、このタブにだけ反映されます。</p>}
       </div>
       <div className="quick-actions">
+        <button type="button" className="quick-action sent-action" aria-label="リクエストした人"
+          title="リクエストした人" aria-haspopup="dialog" disabled={sending} onClick={() => setPanel('sent')}>
+          <Icon name="thumbUp" />
+        </button>
         <button type="button" className="quick-action account-action" aria-label="アカウント・自分の投稿"
           disabled={sending} onClick={() => setPanel('account')}>
           <Icon name="account" />
