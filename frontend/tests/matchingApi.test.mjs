@@ -20,42 +20,151 @@ test('仮ユーザーが「話してみたい」を選ぶと相手は引き続�
   assert.deepEqual(demoLists(matched, 'demo-c').matches.map(item => item.id), ['demo-a'])
 })
 
-test('候補の自動更新は重複せず、非表示で休止、復帰で再開、画面を離れると中止する', async t => {
+function mockCandidateStream(t) {
   const doc = Object.assign(new EventTarget(), { hidden: false })
   const timers = new Set()
-  globalThis.document = doc
-  globalThis.window = {
+  const streams = []
+
+  class MockEventSource extends EventTarget {
+    static CLOSED = 2
+    readyState = 0
+
+    constructor(url) {
+      super()
+      this.url = url
+      streams.push(this)
+    }
+
+    close() { this.readyState = MockEventSource.CLOSED }
+  }
+
+  let stop
+  const globals = { document: doc, EventSource: MockEventSource, window: {
     setTimeout(fn, delay) {
-      assert.equal(delay, 5000)
+      assert.equal(delay, 10_000)
       timers.add(fn)
       return fn
     },
     clearTimeout(fn) { timers.delete(fn) },
+  } }
+  const descriptors = new Map()
+  for (const [key, value] of Object.entries(globals)) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    descriptors.set(key, descriptor)
   }
+
   t.after(() => {
-    delete globalThis.document
-    delete globalThis.window
+    stop?.()
+    for (const [key, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else delete globalThis[key]
+    }
   })
-  const calls = []
-  const stop = watchVisible(async signal => { calls.push(signal) })
-  assert.equal(timers.size, 1)
-  const change = hidden => {
-    doc.hidden = hidden
-    doc.dispatchEvent(new Event('visibilitychange'))
+
+  return {
+    start(refresh) {
+      const watcher = watchVisible(streamUrl, refresh)
+      stop = watcher.stop
+      return watcher
+    },
+    timers,
+    streams,
+    visibility(hidden) {
+      doc.hidden = hidden
+      doc.dispatchEvent(new Event('visibilitychange'))
+    },
+    async tick() {
+      const [timer] = timers
+      assert.ok(timers.delete(timer))
+      timer()
+      await Promise.resolve()
+    },
   }
-  change(true)
+}
+
+const streamUrl = 'http://127.0.0.1:8000/candidates/stream?user_id=A%2BB'
+
+test('通知で候補を更新し、取得中に届いた変更はまとめて再取得する', async t => {
+  const { start, timers, streams } = mockCandidateStream(t)
+  const requests = []
+  start(signal =>
+    new Promise(resolve => { requests.push({ signal, resolve }) }))
+  const [stream] = streams
+  assert.equal(stream.url, streamUrl)
+  assert.equal(requests.length, 0)
+  stream.onmessage({ data: 'ping' })
+  assert.equal(requests.length, 0)
+  stream.dispatchEvent(new Event('changed'))
+  stream.onmessage({ data: 'changed' })
+  stream.dispatchEvent(new Event('changed'))
+  assert.equal(requests.length, 1)
+  requests[0].resolve()
+  await Promise.resolve()
+  assert.equal(requests.length, 2)
+  requests[1].resolve()
+  await Promise.resolve()
   assert.equal(timers.size, 0)
-  change(false)
-  change(true)
-  change(false)
-  assert.equal(calls.length, 1)
+})
+
+test('切断中や取得失敗後は10秒間隔で再取得し、通知が復旧したら定期取得をやめる', async t => {
+  const { start, timers, streams, tick } = mockCandidateStream(t)
+  let calls = 0
+  start(async () => {
+    calls += 1
+    if (calls === 1) throw new Error('temporary failure')
+  })
+  const [stream] = streams
+  stream.dispatchEvent(new Event('changed'))
   await Promise.resolve()
   assert.equal(timers.size, 1)
-  stop()
-  assert.equal(calls[0].aborted, true)
-  change(false)
+  await tick()
+  assert.equal(calls, 2)
   assert.equal(timers.size, 0)
-  assert.equal(calls.length, 1)
+
+  stream.onerror()
+  const [scheduled] = timers
+  stream.onerror()
+  assert.deepEqual([...timers], [scheduled])
+  await tick()
+  assert.equal(calls, 3)
+  assert.equal(timers.size, 1)
+
+  stream.close()
+  stream.onerror()
+  await tick()
+  assert.equal(streams.length, 2)
+  assert.equal(calls, 4)
+  streams[1].dispatchEvent(new Event('changed'))
+  await Promise.resolve()
+  assert.equal(calls, 5)
+  assert.equal(timers.size, 0)
+})
+
+test('タブ非表示と画面終了で接続・取得を中止し、復帰時に接続し直す', async t => {
+  const { start, streams, timers, visibility } = mockCandidateStream(t)
+  const signals = []
+  const watcher = start(async signal => { signals.push(signal) })
+  const [first] = streams
+  first.dispatchEvent(new Event('changed'))
+  visibility(true)
+  assert.equal(first.readyState, 2)
+  assert.equal(signals[0].aborted, true)
+  assert.equal(timers.size, 0)
+  first.dispatchEvent(new Event('changed'))
+  assert.equal(signals.length, 1)
+
+  visibility(false)
+  const second = streams[1]
+  second.dispatchEvent(new Event('changed'))
+  assert.equal(signals.length, 2)
+  watcher.stop()
+  await Promise.resolve()
+  assert.equal(second.readyState, 2)
+  assert.equal(signals[1].aborted, true)
+  assert.equal(timers.size, 0)
+  visibility(false)
+  assert.equal(streams.length, 2)
 })
 
 test('投稿一覧は新しい順。削除時には選択ユーザーと対象の投稿IDを使う', async t => {
