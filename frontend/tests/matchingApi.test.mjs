@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { demoLists, initialDemo, replyInDemo } from '../src/demoUsers.ts'
 import { watchVisible } from '../src/watchVisible.ts'
-import { ApiError, deletePost, fetchCandidates, fetchMatches, fetchPosts, markMatchesSeen, saveReply } from '../src/matchingApi.ts'
+import { ApiError, deletePost, fetchCandidates, fetchMatches, fetchPosts, fetchSentLikes, markMatchesSeen, sentDateFormat, saveReply } from '../src/matchingApi.ts'
 
 const signal = new AbortController().signal
 
@@ -283,4 +283,43 @@ test('表示した相手だけ既読にし、追加のマッチも同じユー�
     { user_id: 'a', match_user_ids: ['b'] },
     { user_id: 'a', match_user_ids: ['c'] },
   ])
+})
+
+test('送信一覧は返事待ちの人をAPI順に保持し、送信日時を日本時間で表示する', async t => {
+  const row = { user_id: 'u06', name: 'イオ', liked_at: '2026-12-19T06:24:00Z' }
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(new URL(url).pathname, '/likes/sent')
+    assert.equal(new URL(url).searchParams.get('user_id'), '部員 & 1')
+    return Response.json([row, { ...row, user_id: 'u01', name: 'リク', contact: 'private' }])
+  })
+  const items = await fetchSentLikes('部員 & 1', signal)
+  assert.deepEqual(items, [
+    { id: 'u06', name: 'イオ', likedAt: row.liked_at },
+    { id: 'u01', name: 'リク', likedAt: row.liked_at },
+  ])
+  assert.equal(sentDateFormat.format(new Date(items[0].likedAt)), '2026/12/19 15:24')
+  assert.equal(sentDateFormat.format(new Date('2026-12-19T15:01:00Z')), '2026/12/20 00:01')
+})
+
+test('返事待ち0件と取得エラーを区別する', async t => {
+  const responses = [Response.json([]), new Response(null, { status: 404 }),
+    Response.json([{ user_id: 'u06', name: 'イオ', liked_at: 'invalid' }])]
+  t.mock.method(globalThis, 'fetch', async () => responses.shift())
+  assert.deepEqual(await fetchSentLikes('u01', signal), [])
+  await assert.rejects(fetchSentLikes('u01', signal), e => e instanceof ApiError && e.status === 404)
+  await assert.rejects(fetchSentLikes('u01', signal), /Invalid sent like/)
+})
+
+test('送った本人だけに表示し、マッチ・パスのどちらでも返事待ちから消える', () => {
+  const sent = replyInDemo(initialDemo, 'demo-a', 'demo-c', 'like')
+  const pending = demoLists(sent, 'demo-a').sent
+  assert.deepEqual(pending.map(person => person.id), ['demo-c'])
+  assert.ok(Number.isFinite(Date.parse(pending[0].likedAt)))
+  assert.deepEqual(demoLists(sent, 'demo-c').sent, [])
+  for (const reply of ['like', 'pass']) {
+    const after = replyInDemo(sent, 'demo-c', 'demo-a', reply)
+    assert.deepEqual(demoLists(after, 'demo-a').sent, [])
+    assert.deepEqual(demoLists(after, 'demo-c').sent, [])
+    assert.equal(demoLists(after, 'demo-a').matches.length, reply === 'like' ? 1 : 0)
+  }
 })

@@ -1,4 +1,4 @@
-import { dateFormat, type Candidate, type Match, type Post, type Reply } from './matchingApi.ts'
+import { dateFormat, type Candidate, type Match, type Post, type Reply, type SentLike } from './matchingApi.ts'
 
 export interface Member {
   id: string
@@ -27,6 +27,7 @@ type DemoPair = {
   postIds: Record<string, string>
   tags: string[]
   replies: Record<string, Reply>
+  likedAt?: string
 }
 
 type DemoState = {
@@ -60,11 +61,15 @@ function matched(pair: DemoPair) {
 export function demoLists(state: DemoState, userId: string) {
   const candidates: Candidate[] = []
   const matches: Match[] = []
+  const sent: SentLike[] = []
   const received: Candidate[] = []
   for (const pair of state.pairs) {
     if (!pair.postIds[userId]) continue
     const other = demoUsers.find(user => user.id !== userId && pair.postIds[user.id])
     if (!other) continue
+    if (pair.replies[userId] === 'like' && !pair.replies[other.id] && pair.likedAt) {
+      sent.push({ id: other.id, name: other.name, likedAt: pair.likedAt })
+    }
     if (matched(pair) && other.contact) matches.push({ id: other.id, name: other.name, contact: other.contact })
     if (pair.replies[userId] || pair.replies[other.id] === 'pass') continue
     const myPost = state.posts[userId].find(post => post.id === pair.postIds[userId])
@@ -77,7 +82,8 @@ export function demoLists(state: DemoState, userId: string) {
     if (pair.replies[other.id] === 'like') received.push(candidate)
     else candidates.push(candidate)
   }
-  return { candidates, matches, received }
+  sent.sort((a, b) => Date.parse(b.likedAt) - Date.parse(a.likedAt))
+  return { candidates, matches, received, sent }
 }
 
 export function addDemoPost(state: DemoState, userId: string, post: Post): DemoState {
@@ -102,7 +108,8 @@ export function deleteDemoPost(state: DemoState, userId: string, postId: string)
 export function replyInDemo(state: DemoState, userId: string, to: string, answer: Reply): DemoState {
   const pairs = state.pairs.map(pair => {
     if (!pair.postIds[userId] || !pair.postIds[to]) return pair
-    return { ...pair, replies: { ...pair.replies, [userId]: answer } }
+    const likedAt = answer === 'like' ? new Date().toISOString() : pair.likedAt
+    return { ...pair, likedAt, replies: { ...pair.replies, [userId]: answer } }
   })
   return { ...state, pairs }
 }

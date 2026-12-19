@@ -1,5 +1,6 @@
 export const apiUrl = 'http://127.0.0.1:8000'
 export type Reply = 'like' | 'pass'
+export type SentLike = { id: string, name: string, likedAt: string }
 export type Match = { id?: string, name: string, contact: string, is_new?: boolean }
 export type Post = { id: string, text: string, createdAt: string }
 export type Candidate = {
@@ -72,6 +73,24 @@ export async function fetchCandidates(userId: string, signal: AbortSignal): Prom
 
 export async function fetchReceivedLikes(userId: string, signal: AbortSignal): Promise<Candidate[]> {
   return parseCandidates(await getList('/likes/received', userId, signal))
+}
+
+export const sentDateFormat = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
+
+export async function fetchSentLikes(userId: string, signal: AbortSignal): Promise<SentLike[]> {
+  const rows = await getList('/likes/sent', userId, signal)
+  // APIが返す返事待ちの人だけを、そのままの順で表示する。
+  return rows.map(row => {
+    const item = row as Record<string, unknown>
+    if (!item || !hasText(item.user_id) || !hasText(item.name) ||
+        !hasText(item.liked_at) || !Number.isFinite(Date.parse(item.liked_at))) {
+      throw new Error('Invalid sent like')
+    }
+    return { id: item.user_id, name: item.name, likedAt: item.liked_at }
+  })
 }
 
 function parseCandidates(rows: unknown[]): Candidate[] {
