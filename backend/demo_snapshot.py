@@ -6,14 +6,14 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from demo_data import MEMBERS, NEW_POST, PAST_POSTS
+from demo_data import MEMBERS, NEW_POST, PAST_POSTS, SEED_MEMBERS, SEED_POSTS
 from matching_logic import analyze_post
 
 
 def prepare_seed_data(model) -> dict:
-    """③がFirestoreに渡せる部員と過去投稿をメモリ上に用意する。新規投稿例は実演用に残す。"""
+    """③の体験会用に、ダミー部員の投稿と、投稿のないゲストをまとめる。"""
     posts = []
-    for post in PAST_POSTS:
+    for post in SEED_POSTS:
         # Firestoreで自動IDを発行するため、ローカルの投稿IDは保存項目から外す。
         posts.append({
             "user_id": post["user_id"],
@@ -22,7 +22,7 @@ def prepare_seed_data(model) -> dict:
             **analyze_post(model, post["text"]),
         })
     # 呼び出し元が投入用データを加工しても、元のデモ部員を変更しない。
-    users = {user_id: member.copy() for user_id, member in MEMBERS.items()}
+    users = {user_id: member.copy() for user_id, member in SEED_MEMBERS.items()}
     return {"users": users, "posts": posts}
 
 
@@ -46,7 +46,7 @@ def export_seed_data(path: Path, model) -> None:
 
 
 def prepare_snapshot(model) -> dict:
-    """新規・過去の両方を通常の分析処理に通し、デモでの役割を区別して保存する。"""
+    """ローカルの比較用デモは従来の投稿を使い、実演用の新規投稿を分けて保存する。"""
     return {
         "members": MEMBERS,
         "past_posts": [{**p, **analyze_post(model, p["text"])} for p in PAST_POSTS],
