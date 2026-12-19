@@ -63,8 +63,7 @@ export function CandidatesPage({ candidates, onReply, pending = null, received =
                 <span className="member-avatar large" aria-hidden="true">{member.name.slice(0, 1)}</span>
                 <div className="member-info">
                   <h2>{member.name}</h2>
-                  {received && <span>あなたに「話してみたい」を送りました</span>}
-                  <span>{member.grade}・{member.postedAt}</span>
+                  <span>{received && 'あなたに「話してみたい」を送りました・'}{member.grade}・{member.postedAt}</span>
                 </div>
               </div>
               {commonTags.length > 0 && (
