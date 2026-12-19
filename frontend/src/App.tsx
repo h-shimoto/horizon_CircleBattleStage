@@ -9,7 +9,7 @@ import { MatchesPage } from './pages/MatchesPage'
 import { LiveList } from './pages/LiveList'
 import { MatchCelebration } from './pages/MatchCelebration'
 import { NotebookPanel } from './pages/NotebookPanel'
-import { apiUrl, type Match, type Reply } from './matchingApi'
+import { apiUrl, fetchMatches, type Match, type Reply } from './matchingApi'
 import './pages.css'
 import './effects.css'
 import './home.css'
@@ -109,9 +109,29 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
   const [saved, setSaved] = useState(false)
   const [panel, setPanel] = useState<'compose' | 'account' | null>(null)
   const [candidateVersion, setCandidateVersion] = useState(0)
+  const [newMatchCount, setNewMatchCount] = useState(0)
   const [demoState, setDemoState] = useState(initialDemo)
   const [celebration, setCelebration] = useState<Match | null>(null)
   const lists = demo ? demoLists(demoState, userId) : null
+
+  useEffect(() => {
+    setNewMatchCount(0)
+    if (demo) return
+    const controller = new AbortController()
+    fetchMatches(userId, controller.signal)
+      .then(items => { if (!controller.signal.aborted) setNewMatchCount(items.filter(item => item.is_new).length) })
+      .catch(() => { /* 候補表示には影響させない */ })
+    return () => controller.abort()
+  }, [demo, userId])
+
+  function refreshNewMatchCount() {
+    if (demo) return
+    const controller = new AbortController()
+    void fetchMatches(userId, controller.signal)
+      .then(items => setNewMatchCount(items.filter(item => item.is_new).length))
+      .catch(() => { /* 候補表示には影響させない */ })
+  }
+
 
   async function post(text: string) {
     if (postInFlight.current) return
@@ -182,6 +202,9 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
                 setPage(item)
               }}>
               <Icon name={item.id} />{item.label}
+              {item.id === 'matches' && newMatchCount > 0 && (
+                <span className="match-notification-badge" aria-label={`未読マッチ${newMatchCount}人`}>{newMatchCount}</span>
+              )}
             </button>
           ))}
         </nav>
@@ -196,7 +219,8 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
           {saved && <p role="status">投稿を保存しました。</p>}
           {!demo && (
             <LiveList key={page.id === 'candidates' ? `candidates-${candidateVersion}` : page.id}
-              userId={userId} page={page.id} onMatch={setCelebration} />
+              userId={userId} page={page.id} onMatch={setCelebration}
+              onMatchesChanged={refreshNewMatchCount} onMatchesSeen={refreshNewMatchCount} />
           )}
           {panel === 'compose' && (
             <NotebookPanel title="投稿を書く" onClose={() => setPanel(null)} locked={sending}>
