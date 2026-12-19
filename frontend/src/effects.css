@@ -1,98 +1,25 @@
-.compose-footer, .post-count {
-  display: flex;
-  align-items: center;
-  gap: .65rem;
-}
-.compose-footer { justify-content: space-between; margin-top: -.6rem; }
-.compose-footer button { min-width: min(12rem, 45%); }
-.post-count {
-  color: var(--muted);
-  font-size: .94rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.post-count svg {
-  width: 2rem;
-  height: 2rem;
-  transform: rotate(-90deg);
-  fill: none;
-  stroke-width: 3;
-  color: var(--blue);
-}
-.post-count[data-over="true"], .post-count[data-over="true"] svg, .post-composer [role="alert"] {
-  color: #ac203c;
-}
-.post-composer [aria-invalid="true"] { border-color: #ac203c; }
-.post-composer [role="alert"] { margin: 0; }
-
-/* 投稿の長さにかかわらず、両側のボックスの中心を結ぶ。 */
-.candidate-card { container-type: inline-size; }
-.paired-posts.connected {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5rem;
-}
-.connected .member-post {
-  border: 1px solid #d8e6ff;
-  background: linear-gradient(130deg, #eff5ff, #f6f9ff);
-}
-.connected .my-post {
-  position: relative;
-  border-color: #c8ece9;
-  background: linear-gradient(130deg, #edfbfa, #f3fcfb);
-}
-.connected .my-post dt { color: #006969; }
-.post-beam {
-  position: absolute;
-  top: 50%;
-  left: calc(-2.5rem - 1px);
-  width: 5.5rem;
-  transform: translate(-50%, -50%);
-  color: var(--blue);
-  pointer-events: none;
-}
-.candidate-actions p {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-@container (max-width: 35rem) {
-  .paired-posts.connected { grid-template-columns: minmax(0, 1fr); gap: 3rem; }
-  .post-beam {
-    width: 3.4rem;
-    left: 50%;
-    top: calc(-1.5rem - 1px);
-    transform: translate(-50%, -50%) rotate(90deg);
-  }
-}
-
 .celebration {
   width: min(26rem, 100% - 2rem);
-  border: none;
-  border-radius: 1.4rem;
-  box-shadow: 0 1.5rem 6rem #001b5340;
-  padding: 2.25rem 1.6rem 1.25rem;
-  color: var(--ink);
+  padding: 2.25rem 1.6rem 1.5rem;
   text-align: center;
-  background: radial-gradient(ellipse at top, #dfeaff, transparent 55%), white;
 }
-.celebration::backdrop { background: #06173485; }
 .match-symbol {
   display: grid;
   place-items: center;
   margin: 0 auto 1.2rem;
-  background: linear-gradient(135deg, #0649ec, #008caa);
-  color: white;
+  background: var(--mint);
   width: 4.5rem;
   height: 4.5rem;
+  border: 2px solid;
   border-radius: 50%;
-  box-shadow: 0 0 0 .5rem #ffffffa6, 0 .6rem 1.5rem #0649ec24;
+  box-shadow: 2px 3px var(--ink);
+  transform: rotate(-8deg);
 }
-.match-symbol svg { width: 60%; }
-.celebration h2 { line-height: 1.35; overflow-wrap: anywhere; margin: 0; }
+.match-symbol svg { width: 62%; }
+.celebration h2 { line-height: 1.4; overflow-wrap: anywhere; }
 .celebration p { margin: .8rem 0 1.4rem; color: var(--muted); font-size: .94rem; }
 .celebration button { width: 100%; }
-.celebration button:last-child { margin-top: .4rem; background: transparent; color: var(--muted); }
+.celebration button:last-child { margin-top: .8rem; background: var(--paper); }
 .confetti { display: none; }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -101,7 +28,7 @@
   .beam-pulse {
     stroke-dasharray: 16 100;
     animation: beam-flow 1.55s ease-in-out 3 forwards;
-    filter: drop-shadow(0 0 3px #418aff);
+    filter: drop-shadow(0 0 3px #e9ad45);
   }
   .confetti { display: block; position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   .confetti i {
@@ -110,12 +37,12 @@
     width: .42rem;
     height: .76rem;
     border-radius: 2px;
-    background: var(--blue);
+    background: var(--peach);
     animation: confetti-fall ease-in forwards;
   }
   .confetti i:nth-child(4n + 1) { background: #00b9aa; }
   .confetti i:nth-child(4n + 2) { background: #ffb72c; border-radius: 100%; }
-  .confetti i:nth-child(4n + 3) { background: #9865ff; }
+  .confetti i:nth-child(4n + 3) { background: #56bade; }
 }
 @media (prefers-reduced-motion: reduce) {
   .beam-pulse { display: none; }

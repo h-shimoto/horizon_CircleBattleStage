@@ -13,12 +13,11 @@ type ListState =
 interface Props {
   userId: string
   page: 'candidates' | 'matches'
-  title: string
   onMatch: (match: Match) => void
 }
 
 // App側でユーザー・画面ごとにマウントし直し、前の部員の一覧を引き継がない。
-export function LiveList({ userId, page, title, onMatch }: Props) {
+export function LiveList({ userId, page, onMatch }: Props) {
   const [list, setList] = useState<ListState>({ kind: 'loading' })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -106,7 +105,7 @@ export function LiveList({ userId, page, title, onMatch }: Props) {
   return (
     <>
       <div className="list-controls">
-        <h1>{title}</h1>
+        {page === 'candidates' && <span>自動更新</span>}
         <button type="button" className="action-button secondary-action"
           disabled={pending !== null || list.kind === 'loading'} onClick={() => {
             setNotice('')

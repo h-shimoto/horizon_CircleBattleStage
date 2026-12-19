@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Icon } from '../Icon'
 import type { Candidate, Reply } from '../matchingApi'
 
 interface CandidatesPageProps {
@@ -10,14 +11,14 @@ interface CandidatesPageProps {
 function PostBeam() {
   return (
     <svg className="post-beam" aria-hidden="true" viewBox="0 0 96 44" fill="none">
-      <path d="M4 22H92" stroke="#bed1f5" strokeWidth="2" />
+      <path d="M4 22H92" stroke="#887d68" strokeDasharray="3 3" strokeWidth="2" />
       <path className="beam-pulse" d="M4 22H92" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
       <circle cx="4" cy="22" r="4" fill="currentColor" />
-      <circle cx="92" cy="22" r="4" fill="#078d90" />
-      <circle cx="48" cy="22" r="18" fill="white" stroke="#bed1f5" />
+      <circle cx="92" cy="22" r="4" fill="#227969" />
+      <circle cx="48" cy="22" r="18" fill="#fff7df" stroke="var(--ink)" strokeWidth="1.8" />
       <g transform="rotate(-40 48 22)" strokeWidth="2.2" strokeLinecap="round">
         <rect x="37" y="17.5" width="13" height="9" rx="4.5" stroke="currentColor" />
-        <rect x="46" y="17.5" width="13" height="9" rx="4.5" stroke="#078d90" />
+        <rect x="46" y="17.5" width="13" height="9" rx="4.5" stroke="#227969" />
       </g>
     </svg>
   )
@@ -34,7 +35,7 @@ function ReplyButtons({ member, pending, onReply }: Omit<CandidatesPageProps, 'c
           setConfirming(false)
           onReply(member.id, confirming ? 'pass' : 'like')
         }}>
-        {confirming ? 'パスする' : '話してみたい'}
+        {!confirming && <Icon name="chat" />}{confirming ? 'パスする' : '話してみたい'}
       </button>
       <button type="button" disabled={disabled} className="action-button secondary-action"
         onClick={() => setConfirming(!confirming)}>
