@@ -87,6 +87,12 @@ class LikeResponse(BaseModel):
     like_id: str
 
 
+class SentLike(BaseModel):        # 「いいねした人」の一覧に返す1人分
+    user_id: str                  # 相手のID
+    name: str
+    liked_at: datetime            # 自分が「話してみたい」を押した日時
+
+
 class Match(BaseModel):           # マッチ一覧に返す1人分
     user_id: str
     name: str
@@ -509,6 +515,43 @@ def get_matches(user_id: str = Query(pattern=r"^[^/]+$")):
 
     # 5. マッチが新しい順に並べる
     result.sort(key=lambda m: m["matched_at"], reverse=True)
+    return result
+
+
+@app.get("/likes/sent", response_model=list[SentLike])
+def get_sent_likes(user_id: str = Query(pattern=r"^[^/]+$")):
+    """自分が「話してみたい」を押して、返事を待っている人を、押した日時の新しい順に返す（12/19 追加）。
+
+    相手が返事をしたら（マッチでもパスでも）すぐ消える。返事がない間は、ずっと残る"""
+    # 1. 操作中のユーザーがいるか確かめる
+    if not db.collection("users").document(user_id).get().exists:
+        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+
+    # 2. 自分がした返事を取り出す
+    my_likes = db.collection("likes").where(
+        filter=firestore.FieldFilter("from_user_id", "==", user_id)
+    ).stream()
+
+    result = []
+    for doc in my_likes:
+        my_like = doc.to_dict()
+        other = my_like.get("to_user_id")
+        liked_at = my_like.get("created_at")
+        # 3. パスした相手と、項目が欠けた古いデータは除く
+        if my_like.get("answer") != "like" or other is None or not isinstance(liked_at, datetime):
+            continue
+        # 4. 相手がもう返事をしていたら除く（マッチした人はマッチ一覧に出る）
+        if db.collection("likes").document(f"{other}_{user_id}").get().exists:
+            continue
+
+        # 5. 相手の名前を users から取ってくる（連絡先は返さない）
+        other_doc = db.collection("users").document(other).get()
+        if not other_doc.exists or not other_doc.to_dict().get("name"):
+            continue
+        result.append({"user_id": other, "name": other_doc.to_dict()["name"], "liked_at": liked_at})
+
+    # 6. 押した日時が新しい順に並べる
+    result.sort(key=lambda sent: sent["liked_at"], reverse=True)
     return result
 
 
