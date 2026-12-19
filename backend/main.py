@@ -360,6 +360,9 @@ def get_matched_at(user_a: str, user_b: str) -> datetime | None:
         created_at = like_doc.to_dict().get("created_at")
         answered_at.append(created_at if isinstance(created_at, datetime) else OLDEST)
     # 2つの向きがどちらも like だったときだけ、ここまで来る。
+    # どちらか片方でも日時が分からなければ、マッチした日時も分からないので、いちばん古い扱いにする
+    if OLDEST in answered_at:
+        return OLDEST
     # あとから返事したほうの日時が、マッチした日時になる
     return max(answered_at)
 
