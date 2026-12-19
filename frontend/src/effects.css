@@ -7,12 +7,13 @@
   display: grid;
   place-items: center;
   margin: 0 auto 1.2rem;
-  background: var(--mint);
+  background: var(--primary);
+  color: white;
   width: 4.5rem;
   height: 4.5rem;
-  border: 2px solid;
+  border: none;
   border-radius: 50%;
-  box-shadow: 2px 3px var(--ink);
+  box-shadow: 0 5px 20px #38322b24;
   transform: rotate(-8deg);
 }
 .match-symbol svg { width: 62%; }
@@ -28,7 +29,7 @@
   .beam-pulse {
     stroke-dasharray: 16 100;
     animation: beam-flow 1.55s ease-in-out 3 forwards;
-    filter: drop-shadow(0 0 3px #e9ad45);
+    filter: drop-shadow(0 0 3px #c9beb2);
   }
   .confetti { display: block; position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   .confetti i {
@@ -37,12 +38,12 @@
     width: .42rem;
     height: .76rem;
     border-radius: 2px;
-    background: var(--peach);
+    background: var(--primary);
     animation: confetti-fall ease-in forwards;
   }
-  .confetti i:nth-child(4n + 1) { background: #00b9aa; }
-  .confetti i:nth-child(4n + 2) { background: #ffb72c; border-radius: 100%; }
-  .confetti i:nth-child(4n + 3) { background: #56bade; }
+  .confetti i:nth-child(4n + 1) { background: var(--muted); }
+  .confetti i:nth-child(4n + 2) { background: #c9beb2; border-radius: 100%; }
+  .confetti i:nth-child(4n + 3) { background: var(--line); }
 }
 @media (prefers-reduced-motion: reduce) {
   .beam-pulse { display: none; }

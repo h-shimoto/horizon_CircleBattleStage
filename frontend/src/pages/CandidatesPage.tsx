@@ -12,14 +12,14 @@ interface CandidatesPageProps {
 function PostBeam() {
   return (
     <svg className="post-beam" aria-hidden="true" viewBox="0 0 96 44" fill="none">
-      <path d="M4 22H92" stroke="#887d68" strokeDasharray="3 3" strokeWidth="2" />
+      <path d="M4 22H92" stroke="var(--line)" strokeDasharray="3 3" strokeWidth="2" />
       <path className="beam-pulse" d="M4 22H92" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
       <circle cx="4" cy="22" r="4" fill="currentColor" />
-      <circle cx="92" cy="22" r="4" fill="#227969" />
-      <circle cx="48" cy="22" r="18" fill="#fff7df" stroke="var(--ink)" strokeWidth="1.8" />
+      <circle cx="92" cy="22" r="4" fill="var(--muted)" />
+      <circle cx="48" cy="22" r="18" fill="white" stroke="var(--line)" strokeWidth="1.8" />
       <g transform="rotate(-40 48 22)" strokeWidth="2.2" strokeLinecap="round">
         <rect x="37" y="17.5" width="13" height="9" rx="4.5" stroke="currentColor" />
-        <rect x="46" y="17.5" width="13" height="9" rx="4.5" stroke="#227969" />
+        <rect x="46" y="17.5" width="13" height="9" rx="4.5" stroke="var(--muted)" />
       </g>
     </svg>
   )
@@ -52,7 +52,7 @@ export function CandidatesPage({ candidates, onReply, pending = null, received =
   }
 
   return (
-    <ul className="candidate-list" aria-label={received ? "話してみたいを送った部員" : "候補の部員"}>
+    <ul className="candidate-list" aria-label={received ? "「話してみたい」を送ってくれた部員" : "候補の部員"}>
       {candidates.map((member) => {
         const commonTags = member.common_tags
 
@@ -63,14 +63,15 @@ export function CandidatesPage({ candidates, onReply, pending = null, received =
                 <span className="member-avatar large" aria-hidden="true">{member.name.slice(0, 1)}</span>
                 <div className="member-info">
                   <h2>{member.name}</h2>
-                  <span>{received && 'あなたに「話してみたい」を送りました・'}{member.grade}・{member.postedAt}</span>
+                  {received && <span>あなたに「話してみたい」を送りました</span>}
+                  <span>{member.grade}・{member.postedAt}</span>
                 </div>
+                {commonTags.length > 0 && (
+                  <ul className="candidate-tags" aria-label="共通タグ">
+                    {commonTags.map((tag) => <li key={tag}>#{tag}</li>)}
+                  </ul>
+                )}
               </div>
-              {commonTags.length > 0 && (
-                <ul className="candidate-tags" aria-label="共通タグ">
-                  {commonTags.map((tag) => <li key={tag}>#{tag}</li>)}
-                </ul>
-              )}
               <dl className={member.myPost ? 'paired-posts connected' : 'paired-posts'}>
                 <div className="member-post">
                   <dt>相手の投稿</dt>
