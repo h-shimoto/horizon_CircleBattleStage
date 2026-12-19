@@ -297,6 +297,16 @@ def find_unanswered(user_id: str) -> list[dict]:
         filter=firestore.FieldFilter("user_ids", "array_contains", user_id)
     ).stream()
 
+    # 返事は1組ずつ読まずに、自分がした返事と自分に届いた返事をまとめて読む（12/19 変更。候補が多いと遅くなるため）
+    likes = db.collection("likes")
+    my_replies = likes.where(filter=firestore.FieldFilter("from_user_id", "==", user_id)).stream()
+    answered = {doc.to_dict().get("to_user_id") for doc in my_replies}   # 自分がもう返事した相手
+    other_replies = likes.where(filter=firestore.FieldFilter("to_user_id", "==", user_id)).stream()
+    received = {}                                                        # {相手のID: 自分に届いた返事}
+    for doc in other_replies:
+        reply = doc.to_dict()
+        received[reply.get("from_user_id")] = reply
+
     result = []
     for doc in pairs:
         pair = doc.to_dict()
@@ -312,24 +322,15 @@ def find_unanswered(user_id: str) -> list[dict]:
             continue
 
         # 4. 自分がもう返事した相手は除く
-        if db.collection("likes").document(f"{user_id}_{other}").get().exists:
+        if other in answered:
             continue
         # 5. 相手が自分を pass していたら除く（12/18 追加。D：パスされた側の画面からも消す）
-        other_like = db.collection("likes").document(f"{other}_{user_id}").get()
-        other_reply = other_like.to_dict() if other_like.exists else {}
+        other_reply = received.get(other, {})
         if other_reply.get("answer") == "pass":
             continue
 
-        # 6. 相手の名前・学年を users から取ってくる
-        other_doc = db.collection("users").document(other).get()
-        if not other_doc.exists:
-            continue
-        other_user = other_doc.to_dict()
-
         result.append({
             "user_id": other,
-            "name": other_user["name"],
-            "grade": other_user["grade"],
             "common_tags": pair.get("common_tags", []),
             "text": other_post["text"],
             "created_at": other_post["created_at"],
@@ -339,6 +340,14 @@ def find_unanswered(user_id: str) -> list[dict]:
             "liked_me": other_reply.get("answer") == "like",
             "liked_at": other_reply.get("created_at"),
         })
+
+    # 6. 残った相手の名前・学年を、users からまとめて取ってくる（いない人は除く）
+    refs = [db.collection("users").document(row["user_id"]) for row in result]
+    others = {doc.id: doc.to_dict() for doc in db.get_all(refs) if doc.exists} if refs else {}
+    result = [row for row in result if row["user_id"] in others]
+    for row in result:
+        row["name"] = others[row["user_id"]]["name"]
+        row["grade"] = others[row["user_id"]]["grade"]
     return result
 
 
