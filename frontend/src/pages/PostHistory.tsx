@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from '../Icon'
 import { ApiError, deletePost, fetchPosts, type Post } from '../matchingApi'
 
 const timestamp = new Intl.DateTimeFormat('ja-JP', {
@@ -71,7 +72,7 @@ export function PostHistory({ userId, sending, demoPosts, onDemoDelete }: Props)
 
   return (
     <section className="post-history" aria-labelledby="history-title">
-      <h2 id="history-title">自分の投稿</h2>
+      <h2 id="history-title"><Icon name="book" />自分の投稿</h2>
       {message && <p role="status">{message}</p>}
       {error && <p role="alert">{error}</p>}
       {status === 'loading' && <p role="status">投稿を読み込んでいます…</p>}
@@ -98,7 +99,7 @@ export function PostHistory({ userId, sending, demoPosts, onDemoDelete }: Props)
                     setMessage('')
                     setError('')
                     setSelected(post)
-                  }}>削除</button>
+                  }}><Icon name="trash" />削除</button>
               </li>
             ))}
           </ul>

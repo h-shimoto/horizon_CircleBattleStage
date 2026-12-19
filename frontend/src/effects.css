@@ -1,0 +1,63 @@
+.celebration {
+  width: min(26rem, 100% - 2rem);
+  padding: 2.25rem 1.6rem 1.5rem;
+  text-align: center;
+}
+.match-symbol {
+  display: grid;
+  place-items: center;
+  margin: 0 auto 1.2rem;
+  background: var(--mint);
+  width: 4.5rem;
+  height: 4.5rem;
+  border: 2px solid;
+  border-radius: 50%;
+  box-shadow: 2px 3px var(--ink);
+  transform: rotate(-8deg);
+}
+.match-symbol svg { width: 62%; }
+.celebration h2 { line-height: 1.4; overflow-wrap: anywhere; }
+.celebration p { margin: .8rem 0 1.4rem; color: var(--muted); font-size: .94rem; }
+.celebration button { width: 100%; }
+.celebration button:last-child { margin-top: .8rem; background: var(--paper); }
+.confetti { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .post-count circle { transition: stroke-dashoffset .18s ease-out; }
+  .candidate-card, .celebration[open] { animation: blur-in .32s ease-out; }
+  .beam-pulse {
+    stroke-dasharray: 16 100;
+    animation: beam-flow 1.55s ease-in-out 3 forwards;
+    filter: drop-shadow(0 0 3px #e9ad45);
+  }
+  .confetti { display: block; position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .confetti i {
+    position: absolute;
+    top: -1rem;
+    width: .42rem;
+    height: .76rem;
+    border-radius: 2px;
+    background: var(--peach);
+    animation: confetti-fall ease-in forwards;
+  }
+  .confetti i:nth-child(4n + 1) { background: #00b9aa; }
+  .confetti i:nth-child(4n + 2) { background: #ffb72c; border-radius: 100%; }
+  .confetti i:nth-child(4n + 3) { background: #56bade; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .beam-pulse { display: none; }
+}
+@keyframes blur-in {
+  from { opacity: 0; filter: blur(4px); transform: translateY(8px); }
+  to { opacity: 1; filter: blur(0); transform: translateY(0); }
+}
+@keyframes beam-flow {
+  from { stroke-dashoffset: 16; opacity: 0; }
+  25%, 75% { opacity: 1; }
+  to { stroke-dashoffset: -88; opacity: 0; }
+}
+@keyframes confetti-fall {
+  0% { opacity: 0; }
+  10%, 72% { opacity: 1; }
+  100% { transform: translate(var(--drift), 27rem) rotate(540deg) rotateY(720deg); opacity: 0; }
+}

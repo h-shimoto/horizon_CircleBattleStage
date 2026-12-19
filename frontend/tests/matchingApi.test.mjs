@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { demoLists, initialDemo, replyInDemo } from '../src/demoUsers.ts'
+import { watchVisible } from '../src/watchVisible.ts'
 import { ApiError, deletePost, fetchCandidates, fetchMatches, fetchPosts, saveReply } from '../src/matchingApi.ts'
 
 const signal = new AbortController().signal
@@ -15,8 +16,46 @@ test('仮ユーザーが「話してみたい」を選ぶと相手は引き続�
   const state = replyInDemo(initialDemo, 'demo-a', 'demo-c', 'like')
   assert.deepEqual(demoLists(state, 'demo-c').candidates.map(user => user.id), ['demo-a'])
   const matched = replyInDemo(state, 'demo-c', 'demo-a', 'like')
-  assert.equal(demoLists(matched, 'demo-a').matches.length, 1)
-  assert.equal(demoLists(matched, 'demo-c').matches.length, 1)
+  assert.deepEqual(demoLists(matched, 'demo-a').matches.map(item => item.id), ['demo-c'])
+  assert.deepEqual(demoLists(matched, 'demo-c').matches.map(item => item.id), ['demo-a'])
+})
+
+test('候補の自動更新は重複せず、非表示で休止、復帰で再開、画面を離れると中止する', async t => {
+  const doc = Object.assign(new EventTarget(), { hidden: false })
+  const timers = new Set()
+  globalThis.document = doc
+  globalThis.window = {
+    setTimeout(fn, delay) {
+      assert.equal(delay, 5000)
+      timers.add(fn)
+      return fn
+    },
+    clearTimeout(fn) { timers.delete(fn) },
+  }
+  t.after(() => {
+    delete globalThis.document
+    delete globalThis.window
+  })
+  const calls = []
+  const stop = watchVisible(async signal => { calls.push(signal) })
+  assert.equal(timers.size, 1)
+  const change = hidden => {
+    doc.hidden = hidden
+    doc.dispatchEvent(new Event('visibilitychange'))
+  }
+  change(true)
+  assert.equal(timers.size, 0)
+  change(false)
+  change(true)
+  change(false)
+  assert.equal(calls.length, 1)
+  await Promise.resolve()
+  assert.equal(timers.size, 1)
+  stop()
+  assert.equal(calls[0].aborted, true)
+  change(false)
+  assert.equal(timers.size, 0)
+  assert.equal(calls.length, 1)
 })
 
 test('投稿一覧は新しい順。削除時には選択ユーザーと対象の投稿IDを使う', async t => {
@@ -91,10 +130,15 @@ test('失敗時や保存IDがないときは成功扱いにしない', async t =
   }
 })
 
-test('マッチ一覧は名前とcontactだけを取り込み、空配列とエラーを区別する', async t => {
+test('マッチは同名でもIDで識別し、旧APIの応答や空配列とエラーを区別する', async t => {
   const get = t.mock.method(globalThis, 'fetch', async () =>
     Response.json([{ name: 'ソラ', contact: 'demo', answer: 'like' }]))
   assert.deepEqual(await fetchMatches('b', signal), [{ name: 'ソラ', contact: 'demo' }])
+  get.mock.mockImplementation(async () => Response.json([
+    { user_id: 'a', name: 'ソラ', contact: 'one' },
+    { user_id: 'c', name: 'ソラ', contact: 'two' },
+  ]))
+  assert.deepEqual((await fetchMatches('b', signal)).map(item => item.id), ['a', 'c'])
   get.mock.mockImplementation(async () => Response.json([]))
   assert.deepEqual(await fetchMatches('b', signal), [])
   get.mock.mockImplementation(async () => new Response(null, { status: 404 }))
