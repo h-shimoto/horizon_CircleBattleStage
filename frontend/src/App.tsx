@@ -120,7 +120,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
   useEffect(() => {
     if (demo) return
     const query = new URLSearchParams({ user_id: userId })
-    const watcher = watchVisible(apiUrl + '/likes/received/stream?' + query, async signal => {
+    const watcher = watchVisible(apiUrl + '/candidates/stream?' + query, async signal => {
       const items = await fetchReceivedLikes(userId, signal)
       if (!signal.aborted) setReceivedCount({ userId, count: items.length })
     })
