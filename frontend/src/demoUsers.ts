@@ -60,6 +60,7 @@ function matched(pair: DemoPair) {
 export function demoLists(state: DemoState, userId: string) {
   const candidates: Candidate[] = []
   const matches: Match[] = []
+  const received: Candidate[] = []
   for (const pair of state.pairs) {
     if (!pair.postIds[userId]) continue
     const other = demoUsers.find(user => user.id !== userId && pair.postIds[user.id])
@@ -69,12 +70,14 @@ export function demoLists(state: DemoState, userId: string) {
     const myPost = state.posts[userId].find(post => post.id === pair.postIds[userId])
     const theirPost = state.posts[other.id].find(post => post.id === pair.postIds[other.id])
     if (!myPost || !theirPost) continue
-    candidates.push({
+    const candidate: Candidate = {
       id: other.id, name: other.name, grade: other.grade, common_tags: pair.tags,
       post: theirPost.text, postedAt: dateFormat.format(new Date(theirPost.createdAt)), myPost,
-    })
+    }
+    if (pair.replies[other.id] === 'like') received.push(candidate)
+    else candidates.push(candidate)
   }
-  return { candidates, matches }
+  return { candidates, matches, received }
 }
 
 export function addDemoPost(state: DemoState, userId: string, post: Post): DemoState {
