@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ApiError, apiUrl, fetchCandidates, fetchMatches, markMatchesSeen, saveReply } from '../matchingApi'
+import { ApiError, apiUrl, fetchCandidates, fetchReceivedLikes, fetchMatches, markMatchesSeen, saveReply } from '../matchingApi'
 import type { Candidate, Match, Reply } from '../matchingApi'
 import { watchVisible } from '../watchVisible'
 import { CandidatesPage } from './CandidatesPage'
@@ -12,13 +12,14 @@ type ListState =
 
 interface Props {
   userId: string
-  page: 'candidates' | 'matches'
+  page: 'candidates' | 'received' | 'matches'
   onMatch: (match: Match) => void
   onUnreadCount: (count: number) => void
+  onReceivedCount: (count: number) => void
 }
 
 // App側でユーザー・画面ごとにマウントし直し、前の部員の一覧を引き継がない。
-export function LiveList({ userId, page, onMatch, onUnreadCount }: Props) {
+export function LiveList({ userId, page, onMatch, onUnreadCount, onReceivedCount }: Props) {
   const [list, setList] = useState<ListState>({ kind: 'loading' })
   const [notice, setNotice] = useState('')
   const [seenError, setSeenError] = useState(false)
@@ -30,7 +31,7 @@ export function LiveList({ userId, page, onMatch, onUnreadCount }: Props) {
   const refreshList = useRef<(() => void) | null>(null)
   const sending = useRef(false)
   const session = useRef<AbortController | null>(null)
-  const label = page === 'candidates' ? '候補一覧' : 'マッチ一覧'
+  const label = page === 'received' ? 'いいねされた一覧' : page === 'candidates' ? '候補一覧' : 'マッチ一覧'
 
   useLayoutEffect(() => {
     const controller = new AbortController()
@@ -87,8 +88,17 @@ export function LiveList({ userId, page, onMatch, onUnreadCount }: Props) {
     if (pending) return
     const query = new URLSearchParams({ user_id: userId })
     let badge: AbortController | undefined
+    let receivedBadge: AbortController | undefined
     const watcher = watchVisible(apiUrl + '/candidates/stream?' + query, async signal => {
       try {
+        if (page !== 'received') {
+          receivedBadge?.abort()
+          receivedBadge = new AbortController()
+          const receivedSignal = AbortSignal.any([signal, receivedBadge.signal, session.current!.signal])
+          void fetchReceivedLikes(userId, receivedSignal).then(items => {
+            if (!receivedSignal.aborted) onReceivedCount(items.length)
+          }).catch(() => {})
+        }
         if (page === 'matches') {
           const items = await fetchMatches(userId, signal)
           if (signal.aborted) return
@@ -108,26 +118,29 @@ export function LiveList({ userId, page, onMatch, onUnreadCount }: Props) {
           void fetchMatches(userId, badgeSignal).then(items => {
             if (!badgeSignal.aborted) onUnreadCount(items.filter(item => item.is_new).length)
           }).catch(() => {})
-          const items = await fetchCandidates(userId, signal)
+          const items = await (page === 'received' ? fetchReceivedLikes : fetchCandidates)(userId, signal)
           if (signal.aborted || sending.current) return
           setList({ kind: 'candidates', items })
+          if (page === 'received') onReceivedCount(items.length)
         }
         setStale(false)
       } catch (error) {
         if (!signal.aborted && !sending.current) {
-          setList(previous => previous.kind === page ? previous : { kind: 'error' })
+          setList(previous => previous.kind === (page === 'received' ? 'candidates' : page) ? previous : { kind: 'error' })
           setStale(true)
         }
         throw error
       }
     })
     refreshList.current = watcher.refresh
+    watcher.refresh()
     return () => {
       refreshList.current = null
       badge?.abort()
+      receivedBadge?.abort()
       watcher.stop()
     }
-  }, [page, pending, userId, onUnreadCount])
+  }, [page, pending, userId, onUnreadCount, onReceivedCount])
 
   async function checkMatch(to: string, signal: AbortSignal) {
     try {
@@ -148,7 +161,10 @@ export function LiveList({ userId, page, onMatch, onUnreadCount }: Props) {
     setNotice('')
     try {
       const result = await saveReply(userId, to, answer)
-      setList({ kind: 'candidates', items: list.items.filter(item => item.id !== to) })
+      if (signal?.aborted) return
+      const remaining = list.items.filter(item => item.id !== to)
+      setList({ kind: 'candidates', items: remaining })
+      if (page === 'received') onReceivedCount(remaining.length)
       setNotice(result === 'answered' ? 'この相手にはすでに返事をしています。' : '返事を保存しました。')
       if (result === 'saved' && answer === 'like' && signal && !signal.aborted) {
         void checkMatch(to, signal)
@@ -185,10 +201,10 @@ export function LiveList({ userId, page, onMatch, onUnreadCount }: Props) {
       {list.kind === 'error' && <p role="alert">{label}を取得できませんでした。APIの接続を確認してください。</p>}
       {error && <p role="alert">{error}</p>}
       {seenError && <p role="status">既読状態を確認できませんでした。一覧を再読み込みしてください。</p>}
-      {stale && list.kind === page && <p role="status">{label}の自動更新を再試行しています。前回の一覧を表示中です。</p>}
+      {stale && list.kind === (page === 'received' ? 'candidates' : page) && <p role="status">{label}の自動更新を再試行しています。前回の一覧を表示中です。</p>}
       {notice && <p role="status">{notice}</p>}
       {list.kind === 'candidates' && (
-        <CandidatesPage candidates={list.items} onReply={reply} pending={pending} />
+        <CandidatesPage received={page === 'received'} candidates={list.items} onReply={reply} pending={pending} />
       )}
       {list.kind === 'matches' && (
         <MatchesPage matches={list.items.map(item =>
