@@ -5,6 +5,7 @@ import type { Candidate, Reply } from '../matchingApi'
 interface CandidatesPageProps {
   candidates: Candidate[]
   pending?: string | null
+  received?: boolean
   onReply: (id: string, reply: Reply) => void
 }
 
@@ -45,13 +46,13 @@ function ReplyButtons({ member, pending, onReply }: Omit<CandidatesPageProps, 'c
   )
 }
 
-export function CandidatesPage({ candidates, onReply, pending = null }: CandidatesPageProps) {
+export function CandidatesPage({ candidates, onReply, pending = null, received = false }: CandidatesPageProps) {
   if (candidates.length === 0) {
-    return <p className="members-empty" role="status">今は候補の部員がいません。</p>
+    return <p className="members-empty" role="status">{received ? 'まだ「話してみたい」は届いていません。' : '今は候補の部員がいません。'}</p>
   }
 
   return (
-    <ul className="candidate-list" aria-label="候補の部員">
+    <ul className="candidate-list" aria-label={received ? "話してみたいを送った部員" : "候補の部員"}>
       {candidates.map((member) => {
         const commonTags = member.common_tags
 
@@ -62,7 +63,7 @@ export function CandidatesPage({ candidates, onReply, pending = null }: Candidat
                 <span className="member-avatar large" aria-hidden="true">{member.name.slice(0, 1)}</span>
                 <div className="member-info">
                   <h2>{member.name}</h2>
-                  <span>{member.grade}・{member.postedAt}</span>
+                  <span>{received && 'あなたに「話してみたい」を送りました・'}{member.grade}・{member.postedAt}</span>
                 </div>
               </div>
               {commonTags.length > 0 && (

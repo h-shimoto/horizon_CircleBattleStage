@@ -67,7 +67,14 @@ export async function deletePost(userId: string, postId: string) {
 }
 
 export async function fetchCandidates(userId: string, signal: AbortSignal): Promise<Candidate[]> {
-  const rows = await getList('/candidates', userId, signal)
+  return parseCandidates(await getList('/candidates', userId, signal))
+}
+
+export async function fetchReceivedLikes(userId: string, signal: AbortSignal): Promise<Candidate[]> {
+  return parseCandidates(await getList('/likes/received', userId, signal))
+}
+
+function parseCandidates(rows: unknown[]): Candidate[] {
   return rows.map(row => {
     const item = row as Record<string, unknown>
     if (!item || !hasText(item.user_id) || !hasText(item.name) ||
@@ -110,18 +117,19 @@ export async function fetchMatches(userId: string, signal: AbortSignal): Promise
     }
     return {
       ...(hasText(item.user_id) && { id: item.user_id }),
-      name: item.name, contact: item.contact, is_new: item.is_new === true,
+      name: item.name, contact: item.contact,
+      ...(item.is_new === true && { is_new: true }),
     }
   })
 }
 
-export async function markMatchesSeen(userId: string, matchUserIds: string[], signal: AbortSignal): Promise<void> {
-  if (!matchUserIds.length) return
+export async function markMatchesSeen(userId: string, ids: string[], signal: AbortSignal): Promise<void> {
+  if (!ids.length) return
   const response = await fetch(apiUrl + '/matches/seen', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ user_id: userId, match_user_ids: matchUserIds }),
-    signal,
+    body: JSON.stringify({ user_id: userId, match_user_ids: ids }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
   })
   if (!response.ok) throw new ApiError('POST /matches/seen', response.status)
 }

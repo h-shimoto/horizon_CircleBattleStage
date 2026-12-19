@@ -1,0 +1,149 @@
+/* MUJI-inspired visual refresh: quiet surfaces, restrained burgundy, functional spacing. */
+:root {
+  --ink: #33312e;
+  --muted: #77736c;
+  --paper: #fffefa;
+  --line: #dedbd4;
+  --mint: #e8e8e3;
+  --peach: #f0eee8;
+  --lemon: #f2f0e9;
+  --sky: #e8e7e2;
+  --stroke: 1px solid var(--line);
+  font: 400 100%/1.65 -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Hiragino Kaku Gothic ProN", "Noto Sans JP", Meiryo, sans-serif;
+  background: #f6f5f1;
+  color: var(--ink);
+  background-image: none;
+}
+:focus-visible { outline: 2px solid #8b0e24; outline-offset: 3px; }
+.app-layout { width: min(67rem, 100% - 4rem); --accent: #8b0e24; }
+.app-layout[data-page="candidates"], .app-layout[data-page="matches"] { --accent: #8b0e24; }
+.topbar { padding: 1.1rem 0 1.5rem; border-bottom: 1px solid #e6e3dd; margin-bottom: 1.2rem; }
+.brand { font: 700 clamp(1.3rem, 3vw, 1.85rem)/1.2 "Helvetica Neue", Arial, sans-serif; letter-spacing: -.045em; }
+.brand b { color: #8b0e24; }
+.brand svg { width: 1.5em; transform: none; }
+.demo-flag { background: #f3eee7; border: 1px solid #c9beb2; border-radius: 2px; transform: none; }
+.user-switch { background: #fff; border: 1px solid #dbd7d0; border-radius: 2px; box-shadow: none; }
+.user-switch select { font-weight: 500; }
+.user-switch > .member-avatar { width: 1.85rem; }
+.page-menu { padding: 0; gap: 0; border-bottom: 1px solid #d9d5ce; align-items: stretch; }
+.page-menu button, .page-menu [data-tab="candidates"], .page-menu [data-tab="matches"] {
+  width: auto; height: 3.3rem; padding: 0 1.65rem; border: 0; border-radius: 0;
+  box-shadow: none; background: transparent; color: #746f68; font-weight: 500;
+}
+.page-menu button[aria-current] { height: 3.3rem; color: #8b0e24; font-weight: 700; }
+.page-menu button[aria-current]::after { bottom: -1px; width: 100%; height: 2px; border-radius: 0; background: #8b0e24; }
+.page-menu button:not([aria-current]):hover { background: #eceae4; filter: none; }
+.page-content {
+  padding: clamp(1.4rem, 4vw, 2.6rem);
+  background: #fff; border: 1px solid #e7e4dd; border-top: 0;
+  border-radius: 0; box-shadow: none;
+}
+.page-content::before, .page-content::after { display: none; }
+.page-heading { border-bottom: 1px solid #eeeae5; padding-bottom: 1.3rem; margin-bottom: 1.4rem; }
+h1 { background: none; font-size: clamp(1.35rem, 2.8vw, 1.9rem); font-weight: 700; letter-spacing: .005em; }
+.page-heading p { color: #78746e; font-size: .9rem; margin-top: .35rem; }
+.doodle { opacity: .3; filter: grayscale(1); max-width: 7rem; }
+.action-button {
+  min-height: 2.7rem; padding: .55rem 1.1rem; border: 1px solid #cbc7c0; border-radius: 2px;
+  background: #fff; box-shadow: none; font-weight: 600; transition: background .15s, border-color .15s;
+}
+.action-button:hover:enabled { background: #f5f3ed; transform: none; box-shadow: none; }
+.action-button:active:enabled, .action-button:disabled { transform: none; box-shadow: none; }
+.primary-action, .confirm-delete, .candidate-actions p + button {
+  background: #8b0e24; border-color: #8b0e24; color: #fff;
+}
+.primary-action:hover:enabled, .confirm-delete:hover:enabled, .candidate-actions p + button:hover:enabled { background: #6f0a1b; }
+.secondary-action { background: #f7f6f2; }
+.candidate-card, .match-card, .members-empty {
+  padding: 1.45rem; border: 1px solid #e7e4df; border-radius: 2px;
+  background: #fff; box-shadow: none;
+}
+.candidate-list, .matches-list { gap: 1rem; }
+.member-avatar, li:nth-child(3n+1) .member-avatar, li:nth-child(3n+2) .member-avatar {
+  color: #605c55; background: #eeece6; border: 1px solid #e5e2db; font-size: 1.25rem; font-weight: 600;
+}
+.member-heading h2 { font-size: 1.14rem; }
+.candidate-tags li { background: #f3f1ec; border-radius: 2px; color: #605a52; font-weight: 500; font-size: .8rem; padding: .22rem .6rem; }
+.member-post, .my-post { background: #f7f6f3; border: 1px solid #e6e2db; border-radius: 2px; }
+.my-post { background: #f1f3ee; }
+.member-post dt, .my-post dt { color: #69635c; font-weight: 600; }
+.post-beam { color: #8b0e24; }
+.contact-band { border-radius: 2px; background: #f3f2ee; font-weight: 500; }
+.contact-band dt { border-color: #d6d1cb; }
+.list-controls span { color: #77716a; }
+.list-controls span::before { background: #8b0e24; }
+.post-composer textarea {
+  border: 1px solid #d9d5ce; border-radius: 2px; background: #fff;
+  background-image: none; box-shadow: none; line-height: 1.8; padding: 1rem;
+}
+.post-count { color: #7d766f; }
+.post-count svg { color: #8b0e24; }
+.history-post { border: 1px solid #e7e2dc; border-radius: 2px; background: #fff; }
+.history-post::before, .history-post:nth-child(3n+2)::before, .history-post:nth-child(3n)::before { background: #8b0e24; border-radius: 0; width: 2px; }
+#history-title::after { border-top: 1px solid #e4e0d9; }
+#history-title svg { fill: #e8e4dc; }
+.delete-action { box-shadow: none; }
+.delete-dialog, .celebration, .notebook-panel {
+  border: 1px solid #dedbd4; border-radius: 3px; background: #fff; box-shadow: 0 16px 60px #27211b24;
+}
+.delete-dialog::backdrop, .celebration::backdrop, .notebook-panel::backdrop { background: #2228; }
+#delete-text { background: #f5f3ee; border-radius: 2px; }
+.quick-actions { gap: .65rem; }
+.quick-action, .panel-close { border: 1px solid #d9d4cc; border-radius: 50%; box-shadow: 0 3px 15px #38322b16; }
+.quick-action:active, .panel-close:active { transform: none; box-shadow: none; }
+.account-action { background: #fff; }
+.compose-action { background: #8b0e24; color: #fff; border-color: #8b0e24; }
+.panel-close { background: #f6f5f2; }
+.start-page { border: 1px solid #e7e4dd; }
+@media (max-width: 680px) {
+  .workspace .app-layout { padding: 0 1rem 1rem; }
+  .topbar { padding: .95rem 0 1.1rem; margin-bottom: .75rem; }
+  .page-content { padding: 1.2rem .95rem 1.6rem; }
+  .page-menu { padding: 0; }
+  .page-menu button, .page-menu button[aria-current] { height: 3rem; padding: 0 1rem; }
+  .quick-actions { background: #f6f5f1; border-top: 1px solid #e8e4de; }
+}
+@media (max-width: 520px) {
+  .doodle { display: none; }
+  .page-heading { display: block; }
+  .page-heading p { margin-top: .5rem; }
+  .brand { font-size: 1.15rem; }
+}
+
+/* Match notifications use the same restrained burgundy and square label as the MUJI theme. */
+.page-menu .match-notification-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 .28rem;
+  border-radius: 999px;
+  background: var(--accent, #8b0e24);
+  color: #fff;
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.match-new-label {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-inline-start: auto;
+  padding: .16rem .48rem;
+  border: 1px solid #d9b9be;
+  border-radius: 2px;
+  background: #f7f1f1;
+  color: var(--accent, #8b0e24);
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: .05em;
+}
+@media (max-width: 680px) {
+  .page-menu .match-notification-badge { min-width: 1.2rem; height: 1.2rem; }
+}
+
+.app-layout[data-page="received"] { --accent: #8b0e24; }
+@media (max-width: 600px) { .page-menu button, .page-menu button[aria-current] { padding-inline: .35rem; min-width: 0; font-size: .8rem; gap: .25rem; } }
