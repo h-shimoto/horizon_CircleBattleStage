@@ -2,7 +2,7 @@ import asyncio
 import math
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -91,6 +91,17 @@ class Match(BaseModel):           # マッチ一覧に返す1人分
     user_id: str
     name: str
     contact: str                  # 連絡先（マッチが成立した相手にだけ見せる）
+    is_new: bool                  # まだマッチ一覧で見ていない相手なら True（バッジの人数と「NEW」に使う）
+
+
+# 「/」が入っていたら 422 で断る（Firestore のIDに「/」は使えないため）
+UserId = Annotated[str, Field(pattern=r"^[^/]+$")]
+
+
+class MatchesSeenRequest(BaseModel):   # 「マッチ一覧で見た」として受け取る形
+    user_id: UserId                    # 見た人（操作中のユーザー）
+    match_user_ids: list[UserId] = Field(max_length=100)   # 画面に出した相手。画面に出していない相手は入れない
+
 
 def is_valid_vector(vector) -> bool:
     """AIが作った vector が、比べるのに使える形なら True"""
@@ -268,8 +279,9 @@ def delete_post(post_id: str, user_id: str = Query(pattern=r"^[^/]+$")):
     return Response(status_code=204)   # 204 は「うまくいった。返す中身はない」
 
 
-@app.get("/candidates", response_model=list[Candidate])
-def get_candidates(user_id: str):
+def find_unanswered(user_id: str) -> list[dict]:
+    """自分がまだ返事していない相手を全部集める。
+    候補一覧（GET /candidates）と、いいねされた一覧（GET /likes/received）の両方で使う"""
     # 1. 操作中のユーザーがいるか確かめる
     if not db.collection("users").document(user_id).get().exists:
         raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
@@ -296,10 +308,10 @@ def get_candidates(user_id: str):
         # 4. 自分がもう返事した相手は除く
         if db.collection("likes").document(f"{user_id}_{other}").get().exists:
             continue
-        # 5. 相手が自分を pass していたら除く（12/18 追加。D：パスされた側の画面からも消す）。
-        #    相手が like のときは今までどおり出す（相手の返事は分からないまま）
+        # 5. 相手が自分を pass していたら除く（12/18 追加。D：パスされた側の画面からも消す）
         other_like = db.collection("likes").document(f"{other}_{user_id}").get()
-        if other_like.exists and other_like.to_dict().get("answer") == "pass":
+        other_reply = other_like.to_dict() if other_like.exists else {}
+        if other_reply.get("answer") == "pass":
             continue
 
         # 6. 相手の名前・学年を users から取ってくる
@@ -317,10 +329,29 @@ def get_candidates(user_id: str):
             "created_at": other_post["created_at"],
             "my_post": my_post,                  # 自分の投稿（12/18 追加）
             "similarity": pair.get("similarity", 0),   # 並べ替えにだけ使う（画面には返さない）
+            # 次の2つは、どちらの一覧に出すかと並べ替えに使う（画面には返さない）
+            "liked_me": other_reply.get("answer") == "like",
+            "liked_at": other_reply.get("created_at"),
         })
+    return result
 
-    # 7. 似ている順に並べる
+
+@app.get("/candidates", response_model=list[Candidate])
+def get_candidates(user_id: str):
+    # 自分に「話してみたい」を押した人は、いいねされた一覧にだけ出す（12/19 変更）
+    result = [c for c in find_unanswered(user_id) if not c["liked_me"]]
+    # 似ている順に並べる
     result.sort(key=lambda c: c["similarity"], reverse=True)
+    return result
+
+
+@app.get("/likes/received", response_model=list[Candidate])
+def get_received_likes(user_id: str = Query(pattern=r"^[^/]+$")):
+    """自分に「話してみたい」を押した人のうち、自分がまだ返事していない人を返す（12/19 追加）。
+    返す形は GET /candidates と同じ。返事は今までどおり POST /likes で送る"""
+    result = [c for c in find_unanswered(user_id) if c["liked_me"]]
+    # 押された時刻が新しい順に並べる（時刻がない古いデータは最後にする）
+    result.sort(key=lambda c: c["liked_at"].timestamp() if c["liked_at"] else 0, reverse=True)
     return result
 
 
@@ -449,7 +480,8 @@ def get_matches(user_id: str = Query(pattern=r"^[^/]+$")):
 
     result = []
     for doc in my_likes:
-        other = doc.to_dict().get("to_user_id")
+        my_like = doc.to_dict()
+        other = my_like.get("to_user_id")
         if other is None:
             continue                      # 項目が欠けた古いデータは飛ばす
 
@@ -470,9 +502,37 @@ def get_matches(user_id: str = Query(pattern=r"^[^/]+$")):
             "user_id": other,
             "name": other_user["name"],
             "contact": other_user["contact"],
+            # 自分の返事に「見た」の印がなければ、まだ見ていないマッチ
+            "is_new": my_like.get("match_seen") is not True,
             "matched_at": matched_at,   # 並べ替えにだけ使う（画面には返さない）
         })
 
     # 5. マッチが新しい順に並べる
     result.sort(key=lambda m: m["matched_at"], reverse=True)
     return result
+
+
+@app.post("/matches/seen", status_code=204)
+def mark_matches_seen(body: MatchesSeenRequest):
+    """マッチ一覧で見た相手に「見た」の印をつける（バッジを消すため）。
+
+    印は自分の返事（likes の「自分_相手」）につける。相手の返事には触らないので、
+    自分が見ても、相手のバッジは消えない。同じ相手に何回送っても結果は同じ"""
+    # 1. 操作中のユーザーがいるか確かめる
+    if not db.collection("users").document(body.user_id).get().exists:
+        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+
+    for other in set(body.match_user_ids):      # set で同じ相手の重なりをなくす
+        like_ref = db.collection("likes").document(f"{body.user_id}_{other}")
+        my_like = like_ref.get()
+        # 2. 返事がない相手と、もう印がある相手は飛ばす（むだな書き込みをしない）
+        if not my_like.exists or my_like.to_dict().get("match_seen") is True:
+            continue
+        # 3. マッチが成立している相手にだけ印をつける。
+        #    成立する前につけると、あとで成立したときにバッジが出なくなるため
+        if get_matched_at(body.user_id, other) is None:
+            continue
+        # 4. update は、ほかの項目（返事や日時）を残したまま、この項目だけを書く
+        like_ref.update({"match_seen": True})
+
+    return Response(status_code=204)

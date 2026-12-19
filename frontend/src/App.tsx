@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { addDemoPost, deleteDemoPost, demoLists, demoUsers, initialDemo, replyInDemo, type Member } from './demoUsers'
 import { Icon } from './Icon'
 import { Brand, Doodle } from './NotebookArt'
@@ -9,8 +9,7 @@ import { MatchesPage } from './pages/MatchesPage'
 import { LiveList } from './pages/LiveList'
 import { MatchCelebration } from './pages/MatchCelebration'
 import { NotebookPanel } from './pages/NotebookPanel'
-import { apiUrl, fetchReceivedLikes, type Match, type Reply } from './matchingApi'
-import { watchVisible } from './watchVisible'
+import { apiUrl, type Match, type Reply } from './matchingApi'
 import './pages.css'
 import './effects.css'
 import './home.css'
@@ -112,23 +111,16 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
   const [saved, setSaved] = useState(false)
   const [panel, setPanel] = useState<'compose' | 'account' | null>(null)
   const [candidateVersion, setCandidateVersion] = useState(0)
+  const [unread, setUnread] = useState<{ userId: string, count: number } | null>(null)
+  const unreadCount = unread?.userId === userId ? unread.count : 0
+  const onUnreadCount = useCallback((count: number) => setUnread({ userId, count }), [userId])
+  const [received, setReceived] = useState<{ userId: string, count: number } | null>(null)
+  const onReceivedCount = useCallback((count: number) => setReceived({ userId, count }), [userId])
   const [demoState, setDemoState] = useState(initialDemo)
   const [celebration, setCelebration] = useState<Match | null>(null)
   const lists = demo ? demoLists(demoState, userId) : null
-  const [receivedCount, setReceivedCount] = useState<{ userId: string, count: number } | null>(null)
-  const countRefresh = useRef<(() => void) | null>(null)
-  useEffect(() => {
-    if (demo) return
-    const query = new URLSearchParams({ user_id: userId })
-    const watcher = watchVisible(apiUrl + '/candidates/stream?' + query, async signal => {
-      const items = await fetchReceivedLikes(userId, signal)
-      if (!signal.aborted) setReceivedCount({ userId, count: items.length })
-    })
-    countRefresh.current = watcher.refresh
-    watcher.refresh()
-    return () => { countRefresh.current = null; watcher.stop() }
-  }, [demo, userId])
-  const count = lists?.received.length ?? (receivedCount?.userId === userId ? receivedCount.count : 0)
+
+  const receivedCount = lists?.received.length ?? (received?.userId === userId ? received.count : 0)
 
   async function post(text: string) {
     if (postInFlight.current) return
@@ -178,6 +170,8 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
             <span aria-hidden="true" className="member-avatar">{[...users.find(user => user.id === userId)!.name][0]}</span>
             <span className="sr-only">操作するユーザー</span>
             <select value={userId} disabled={sending} onChange={event => {
+              setUnread(null)
+              setReceived(null)
               setUserId(event.target.value)
               setCelebration(null)
               setPostError(null)
@@ -199,7 +193,12 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
                 setPage(item)
               }}>
               <Icon name={item.id} />{item.label}
-              {item.id === 'received' && count > 0 && <span className="received-count" aria-label={`${count}件の未回答`}>{count}</span>}
+              {item.id === 'received' && receivedCount > 0 && (
+                <span className="match-notification-badge" aria-label={`未回答のいいね${receivedCount}人`}>{receivedCount}</span>
+              )}
+              {item.id === 'matches' && unreadCount > 0 && (
+                <span className="match-notification-badge" aria-label={`未読マッチ${unreadCount}人`}>{unreadCount}</span>
+              )}
             </button>
           ))}
         </nav>
@@ -214,7 +213,7 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
           {saved && <p role="status">投稿を保存しました。</p>}
           {!demo && (
             <LiveList key={page.id === 'candidates' ? `candidates-${candidateVersion}` : page.id}
-              userId={userId} page={page.id} onMatch={setCelebration} onReplySaved={() => countRefresh.current?.()} />
+              userId={userId} page={page.id} onMatch={setCelebration} onUnreadCount={onUnreadCount} onReceivedCount={onReceivedCount} />
           )}
           {panel === 'compose' && (
             <NotebookPanel title="投稿を書く" onClose={() => setPanel(null)} locked={sending}>
