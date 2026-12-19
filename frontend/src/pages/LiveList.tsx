@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ApiError, apiUrl, fetchCandidates, fetchMatches, saveReply } from '../matchingApi'
+import { ApiError, apiUrl, fetchCandidates, fetchMatches, markMatchesSeen, saveReply } from '../matchingApi'
 import type { Candidate, Match, Reply } from '../matchingApi'
 import { watchVisible } from '../watchVisible'
 import { CandidatesPage } from './CandidatesPage'
@@ -14,10 +14,12 @@ interface Props {
   userId: string
   page: 'candidates' | 'matches'
   onMatch: (match: Match) => void
+  onMatchesChanged: () => void
+  onMatchesSeen: () => void
 }
 
 // App側でユーザー・画面ごとにマウントし直し、前の部員の一覧を引き継がない。
-export function LiveList({ userId, page, onMatch }: Props) {
+export function LiveList({ userId, page, onMatch, onMatchesChanged, onMatchesSeen }: Props) {
   const [list, setList] = useState<ListState>({ kind: 'loading' })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -26,6 +28,7 @@ export function LiveList({ userId, page, onMatch }: Props) {
   const candidateRefresh = useRef<(() => void) | null>(null)
   const sending = useRef(false)
   const matchCheck = useRef<AbortController | null>(null)
+  const seenRequested = useRef(false)
   const label = page === 'candidates' ? '候補一覧' : 'マッチ一覧'
 
   useLayoutEffect(() => {
@@ -50,6 +53,21 @@ export function LiveList({ userId, page, onMatch }: Props) {
     return () => controller.abort()
   }, [list.kind, page, userId])
 
+  // 表示した未読だけ既読登録。ローカルのNEWはこのタブを閉じるまで残す。
+  useEffect(() => {
+    if (page !== 'matches' || list.kind !== 'matches' || seenRequested.current) return
+    const ids = list.items.filter(item => item.is_new && item.id).map(item => item.id!)
+    if (!ids.length) return
+    seenRequested.current = true
+    const controller = new AbortController()
+    const frame = requestAnimationFrame(() => {
+      void markMatchesSeen(userId, ids, controller.signal)
+        .then(() => { if (!controller.signal.aborted) onMatchesSeen() })
+        .catch(() => { if (!controller.signal.aborted) seenRequested.current = false })
+    })
+    return () => { cancelAnimationFrame(frame); controller.abort() }
+  }, [page, list, userId, onMatchesSeen])
+
   useEffect(() => {
     if (page !== 'candidates' || pending) return
     const query = new URLSearchParams({ user_id: userId })
@@ -59,6 +77,7 @@ export function LiveList({ userId, page, onMatch }: Props) {
         if (signal.aborted || sending.current) return
         setList({ kind: 'candidates', items })
         setStale(false)
+        onMatchesChanged()
       } catch (error) {
         if (!signal.aborted && !sending.current) {
           setList(previous => previous.kind === 'candidates' ? previous : { kind: 'error' })
