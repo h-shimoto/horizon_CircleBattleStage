@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { demoLists, initialDemo, replyInDemo } from '../src/demoUsers.ts'
 import { watchVisible } from '../src/watchVisible.ts'
-import { ApiError, deletePost, fetchCandidates, fetchMatches, fetchPosts, saveReply } from '../src/matchingApi.ts'
+import { ApiError, deletePost, fetchCandidates, fetchMatches, fetchPosts, markMatchesSeen, saveReply } from '../src/matchingApi.ts'
 
 const signal = new AbortController().signal
 
@@ -254,4 +254,33 @@ test('マッチは同名でもIDで識別し、旧APIの応答や空配列とエ
   await assert.rejects(fetchMatches('b', signal))
   get.mock.mockImplementation(async () => Response.json([{ name: 'ソラ', discord: 'old' }]))
   await assert.rejects(fetchMatches('b', signal))
+})
+
+test('マッチの is_new は true のときだけ返す', async t => {
+  const member = { name: 'ソラ', contact: 'demo' }
+  t.mock.method(globalThis, 'fetch', async () => Response.json([
+    { ...member, user_id: 'a', is_new: false },
+    { ...member, user_id: 'b', is_new: true },
+  ]))
+  assert.deepEqual(await fetchMatches('c', signal), [
+    { ...member, id: 'a' },
+    { ...member, id: 'b', is_new: true },
+  ])
+})
+
+test('表示した相手だけ既読にし、追加のマッチも同じユーザーで送れる', async t => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(new URL(url).pathname, '/matches/seen')
+    assert.equal(options.method, 'POST')
+    calls.push(JSON.parse(options.body))
+    return new Response(null, { status: 204 })
+  })
+  await markMatchesSeen('a', [], signal)
+  await markMatchesSeen('a', ['b'], signal)
+  await markMatchesSeen('a', ['c'], signal)
+  assert.deepEqual(calls, [
+    { user_id: 'a', match_user_ids: ['b'] },
+    { user_id: 'a', match_user_ids: ['c'] },
+  ])
 })

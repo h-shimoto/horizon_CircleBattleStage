@@ -110,7 +110,8 @@ export async function fetchMatches(userId: string, signal: AbortSignal): Promise
     }
     return {
       ...(hasText(item.user_id) && { id: item.user_id }),
-      name: item.name, contact: item.contact, is_new: item.is_new === true,
+      name: item.name, contact: item.contact,
+      ...(item.is_new === true && { is_new: true }),
     }
   })
 }

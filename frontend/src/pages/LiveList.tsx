@@ -8,7 +8,7 @@ import { MatchesPage } from './MatchesPage'
 type ListState =
   | { kind: 'loading' | 'error' }
   | { kind: 'candidates', items: Candidate[] }
-  | { kind: 'matches', items: Match[] }
+  | { kind: 'matches', items: Match[], newIds: Set<string> }
 
 interface Props {
   userId: string
@@ -22,69 +22,56 @@ export function LiveList({ userId, page, onMatch, onUnreadCount }: Props) {
   const [list, setList] = useState<ListState>({ kind: 'loading' })
   const [notice, setNotice] = useState('')
   const [seenError, setSeenError] = useState(false)
-  const displayedNew = useRef(new Set<string>())
+  const marking = useRef(new Set<string>())
+  const [seen, setSeen] = useState(() => new Set<string>())
   const [error, setError] = useState('')
   const [pending, setPending] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
-  const candidateRefresh = useRef<(() => void) | null>(null)
+  const refreshList = useRef<(() => void) | null>(null)
   const sending = useRef(false)
-  const matchCheck = useRef<AbortController | null>(null)
+  const session = useRef<AbortController | null>(null)
   const label = page === 'candidates' ? '候補一覧' : 'マッチ一覧'
 
   useLayoutEffect(() => {
     const controller = new AbortController()
-    matchCheck.current = controller
+    session.current = controller
     return () => controller.abort()
   }, [page, userId])
 
   useEffect(() => {
-    if (page !== 'matches' || list.kind !== 'loading') return
-    const controller = new AbortController()
-    const signal = controller.signal
-    async function load() {
+    if (page !== 'matches' || list.kind !== 'matches') return
+    const signal = session.current!.signal
+    const unread = list.items.filter(item => item.is_new && !(item.id && seen.has(item.id)))
+    onUnreadCount(unread.length)
+    const ids = unread.flatMap(item => item.id ? [item.id] : [])
+    if (!ids.length) return
+
+    // 一覧更新では送信を中断せず、後から表示された人だけ追加で送る。
+    async function markVisible() {
+      if (document.hidden || signal.aborted) return
+      const fresh = ids.filter(id => !marking.current.has(id))
+      if (!fresh.length) return
+      fresh.forEach(id => marking.current.add(id))
       try {
-        const items = await fetchMatches(userId, signal)
+        await markMatchesSeen(userId, fresh, signal)
         if (signal.aborted) return
-        onUnreadCount(items.filter(item => item.is_new).length)
-        setList({ kind: 'matches', items })
+        setSeen(previous => new Set([...previous, ...fresh]))
+        setSeenError(false)
       } catch {
-        if (!signal.aborted) setList({ kind: 'error' })
+        if (!signal.aborted) setSeenError(true)
+      } finally {
+        fresh.forEach(id => marking.current.delete(id))
       }
     }
-    void load()
-    return () => controller.abort()
-  }, [list.kind, page, userId, onUnreadCount])
 
-  useEffect(() => {
-    if (page !== 'matches' || list.kind !== 'matches') return
-    const ids = list.items.flatMap(item => item.is_new && item.id ? [item.id] : [])
-      .filter(id => !displayedNew.current.has(id))
-    if (!ids.length) return
-    const controller = new AbortController()
     let first = 0
     let second = 0
-    // 描画後、画面が表示中のときだけ一覧にあるIDを既読にする。
     function schedule() {
       cancelAnimationFrame(first)
       cancelAnimationFrame(second)
-      if (document.hidden || controller.signal.aborted) return
+      if (document.hidden || signal.aborted) return
       first = requestAnimationFrame(() => {
-        second = requestAnimationFrame(() => {
-          if (document.hidden || controller.signal.aborted) return
-          void (async () => {
-            try {
-              await markMatchesSeen(userId, ids, controller.signal)
-              if (controller.signal.aborted) return
-              ids.forEach(id => displayedNew.current.add(id))
-              setSeenError(false)
-              // NEWラベルはそのまま。最新のサーバー件数だけ更新する。
-              const current = await fetchMatches(userId, controller.signal)
-              if (!controller.signal.aborted) onUnreadCount(current.filter(item => item.is_new).length)
-            } catch {
-              if (!controller.signal.aborted) setSeenError(true)
-            }
-          })()
-        })
+        second = requestAnimationFrame(() => void markVisible())
       })
     }
     document.addEventListener('visibilitychange', schedule)
@@ -93,36 +80,51 @@ export function LiveList({ userId, page, onMatch, onUnreadCount }: Props) {
       document.removeEventListener('visibilitychange', schedule)
       cancelAnimationFrame(first)
       cancelAnimationFrame(second)
-      controller.abort()
     }
-  }, [page, list, userId, onUnreadCount])
+  }, [page, list, userId, onUnreadCount, seen])
 
   useEffect(() => {
-    if (page !== 'candidates' || pending) return
+    if (pending) return
     const query = new URLSearchParams({ user_id: userId })
+    let badge: AbortController | undefined
     const watcher = watchVisible(apiUrl + '/candidates/stream?' + query, async signal => {
-      // 通知の失敗・遅延は候補の描画を妨げない。
-      const badge = fetchMatches(userId, signal).then(items => {
-        if (!signal.aborted) onUnreadCount(items.filter(item => item.is_new).length)
-      }).catch(() => {})
       try {
-        const items = await fetchCandidates(userId, signal)
-        if (signal.aborted || sending.current) return
-        setList({ kind: 'candidates', items })
+        if (page === 'matches') {
+          const items = await fetchMatches(userId, signal)
+          if (signal.aborted) return
+          // 既読APIの結果はバッジに反映し、NEWの表示履歴はタブを離れるまで残す。
+          setList(previous => {
+            const newIds = new Set(previous.kind === 'matches' ? previous.newIds : [])
+            for (const item of items) {
+              if (item.is_new && item.id) newIds.add(item.id)
+            }
+            return { kind: 'matches', items, newIds }
+          })
+        } else {
+          // 件数取得は候補表示を待たせず、最後のリクエストだけを反映する。
+          badge?.abort()
+          badge = new AbortController()
+          const badgeSignal = AbortSignal.any([signal, badge.signal, session.current!.signal])
+          void fetchMatches(userId, badgeSignal).then(items => {
+            if (!badgeSignal.aborted) onUnreadCount(items.filter(item => item.is_new).length)
+          }).catch(() => {})
+          const items = await fetchCandidates(userId, signal)
+          if (signal.aborted || sending.current) return
+          setList({ kind: 'candidates', items })
+        }
         setStale(false)
       } catch (error) {
         if (!signal.aborted && !sending.current) {
-          setList(previous => previous.kind === 'candidates' ? previous : { kind: 'error' })
+          setList(previous => previous.kind === page ? previous : { kind: 'error' })
           setStale(true)
         }
         throw error
-      } finally {
-        await badge
       }
     })
-    candidateRefresh.current = watcher.refresh
+    refreshList.current = watcher.refresh
     return () => {
-      candidateRefresh.current = null
+      refreshList.current = null
+      badge?.abort()
       watcher.stop()
     }
   }, [page, pending, userId, onUnreadCount])
@@ -130,7 +132,6 @@ export function LiveList({ userId, page, onMatch, onUnreadCount }: Props) {
   async function checkMatch(to: string, signal: AbortSignal) {
     try {
       const matches = await fetchMatches(userId, signal)
-      if (!signal.aborted) onUnreadCount(matches.filter(item => item.is_new).length)
       const match = matches.find(item => item.id === to)
       if (match && !signal.aborted) onMatch(match)
     } catch {
@@ -140,7 +141,7 @@ export function LiveList({ userId, page, onMatch, onUnreadCount }: Props) {
 
   async function reply(to: string, answer: Reply) {
     if (sending.current || list.kind !== 'candidates') return
-    const signal = matchCheck.current?.signal
+    const signal = session.current?.signal
     sending.current = true
     setPending(to)
     setError('')
@@ -169,27 +170,31 @@ export function LiveList({ userId, page, onMatch, onUnreadCount }: Props) {
   return (
     <>
       <div className="list-controls">
-        {page === 'candidates' && <span>自動更新</span>}
+        <span>自動更新</span>
         <button type="button" className="action-button secondary-action"
           disabled={pending !== null || list.kind === 'loading'} onClick={() => {
             setNotice('')
             setError('')
             setSeenError(false)
             setStale(false)
-            setList({ kind: 'loading' })
-            if (page === 'candidates') candidateRefresh.current?.()
+            if (list.kind !== 'matches') setList({ kind: 'loading' })
+            refreshList.current?.()
           }}>{label}を再読み込み</button>
       </div>
       {list.kind === 'loading' && <p role="status">{label}を読み込んでいます…</p>}
       {list.kind === 'error' && <p role="alert">{label}を取得できませんでした。APIの接続を確認してください。</p>}
       {error && <p role="alert">{error}</p>}
       {seenError && <p role="status">既読状態を確認できませんでした。一覧を再読み込みしてください。</p>}
-      {stale && list.kind === 'candidates' && <p role="status">候補の自動更新を再試行しています。前回の候補を表示中です。</p>}
+      {stale && list.kind === page && <p role="status">{label}の自動更新を再試行しています。前回の一覧を表示中です。</p>}
       {notice && <p role="status">{notice}</p>}
       {list.kind === 'candidates' && (
         <CandidatesPage candidates={list.items} onReply={reply} pending={pending} />
       )}
-      {list.kind === 'matches' && <MatchesPage matches={list.items.map(item => ({ ...item, is_new: item.is_new || (item.id ? displayedNew.current.has(item.id) : false) }))} />}
+      {list.kind === 'matches' && (
+        <MatchesPage matches={list.items.map(item =>
+          item.id && list.newIds.has(item.id) ? { ...item, is_new: true } : item
+        )} />
+      )}
     </>
   )
 }
