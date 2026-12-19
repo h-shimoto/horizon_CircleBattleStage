@@ -109,3 +109,8 @@ h1 { background: none; font-size: clamp(1.35rem, 2.8vw, 1.9rem); font-weight: 70
   .page-heading p { margin-top: .5rem; }
   .brand { font-size: 1.15rem; }
 }
+
+/* Received likes navigation */
+.app-layout[data-page="received"] { --accent: #8b0e24; }
+.page-menu .received-count { background: #8b0e24; color: white; border-radius: 999px; padding: .1rem .4rem; font-size: .75rem; line-height: 1.3; }
+@media (max-width: 600px) { .page-menu button, .page-menu button[aria-current] { padding-inline: .35rem; min-width: 0; font-size: .8rem; gap: .25rem; } }
