@@ -279,8 +279,9 @@ def delete_post(post_id: str, user_id: str = Query(pattern=r"^[^/]+$")):
     return Response(status_code=204)   # 204 は「うまくいった。返す中身はない」
 
 
-@app.get("/candidates", response_model=list[Candidate])
-def get_candidates(user_id: str):
+def find_unanswered(user_id: str) -> list[dict]:
+    """自分がまだ返事していない相手を全部集める。
+    候補一覧（GET /candidates）と、いいねされた一覧（GET /likes/received）の両方で使う"""
     # 1. 操作中のユーザーがいるか確かめる
     if not db.collection("users").document(user_id).get().exists:
         raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
@@ -307,10 +308,10 @@ def get_candidates(user_id: str):
         # 4. 自分がもう返事した相手は除く
         if db.collection("likes").document(f"{user_id}_{other}").get().exists:
             continue
-        # 5. 相手が自分を pass していたら除く（12/18 追加。D：パスされた側の画面からも消す）。
-        #    相手が like のときは今までどおり出す（相手の返事は分からないまま）
+        # 5. 相手が自分を pass していたら除く（12/18 追加。D：パスされた側の画面からも消す）
         other_like = db.collection("likes").document(f"{other}_{user_id}").get()
-        if other_like.exists and other_like.to_dict().get("answer") == "pass":
+        other_reply = other_like.to_dict() if other_like.exists else {}
+        if other_reply.get("answer") == "pass":
             continue
 
         # 6. 相手の名前・学年を users から取ってくる
@@ -328,10 +329,29 @@ def get_candidates(user_id: str):
             "created_at": other_post["created_at"],
             "my_post": my_post,                  # 自分の投稿（12/18 追加）
             "similarity": pair.get("similarity", 0),   # 並べ替えにだけ使う（画面には返さない）
+            # 次の2つは、どちらの一覧に出すかと並べ替えに使う（画面には返さない）
+            "liked_me": other_reply.get("answer") == "like",
+            "liked_at": other_reply.get("created_at"),
         })
+    return result
 
-    # 7. 似ている順に並べる
+
+@app.get("/candidates", response_model=list[Candidate])
+def get_candidates(user_id: str):
+    # 自分に「話してみたい」を押した人は、いいねされた一覧にだけ出す（12/19 変更）
+    result = [c for c in find_unanswered(user_id) if not c["liked_me"]]
+    # 似ている順に並べる
     result.sort(key=lambda c: c["similarity"], reverse=True)
+    return result
+
+
+@app.get("/likes/received", response_model=list[Candidate])
+def get_received_likes(user_id: str = Query(pattern=r"^[^/]+$")):
+    """自分に「話してみたい」を押した人のうち、自分がまだ返事していない人を返す（12/19 追加）。
+    返す形は GET /candidates と同じ。返事は今までどおり POST /likes で送る"""
+    result = [c for c in find_unanswered(user_id) if c["liked_me"]]
+    # 押された時刻が新しい順に並べる（時刻がない古いデータは最後にする）
+    result.sort(key=lambda c: c["liked_at"].timestamp() if c["liked_at"] else 0, reverse=True)
     return result
 
 
