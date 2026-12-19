@@ -1,0 +1,83 @@
+.app-layout { margin-bottom: 7.5rem; }
+.page-menu [data-tab="home"] { background: var(--peach); }
+
+.feed-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .65rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+  font-size: .86rem;
+}
+.feed-toolbar p { margin-right: auto; }
+.feed-toolbar button { min-height: 2.35rem; }
+
+.feed-list { display: grid; gap: 1rem; padding: 0; list-style: none; }
+.feed-post {
+  min-width: 0;
+  border: var(--stroke);
+  border-radius: .85rem;
+  box-shadow: 2px 3px #e5d8bd;
+  background: #fffef7;
+  padding: 1.1rem 1.25rem;
+}
+.feed-post .member-avatar { width: 2.55rem; font-size: 1.15rem; }
+.feed-post .member-heading h2 { font-size: 1.04rem; }
+.feed-post > p {
+  margin-top: .8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.quick-actions {
+  position: fixed;
+  right: max(1rem, calc((100vw - 76rem) / 2), env(safe-area-inset-right));
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  gap: .8rem;
+}
+.quick-action, .panel-close {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: var(--stroke);
+  border-radius: 50%;
+  color: var(--ink);
+  box-shadow: 0 3px var(--ink);
+}
+.quick-action:active, .panel-close:active { transform: translateY(2px); box-shadow: 0 1px var(--ink); }
+.quick-action:hover:enabled, .panel-close:hover:enabled { filter: brightness(.95); }
+.account-action { width: 3rem; height: 3rem; background: var(--mint); }
+.compose-action { width: 3.75rem; height: 3.75rem; background: var(--peach); }
+.compose-action svg { width: 1.85rem; height: 1.85rem; }
+
+.notebook-panel {
+  width: min(34rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  border: var(--stroke);
+  border-radius: 1.1rem;
+  padding: clamp(1rem, 4vw, 1.65rem);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 5px 6px var(--ink);
+}
+.notebook-panel::backdrop { background: #332e2580; }
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  margin-bottom: 1rem;
+}
+.panel-heading h2 { font-size: clamp(1.18rem, 4.5vw, 1.5rem); overflow-wrap: anywhere; }
+.panel-close { width: 2.75rem; height: 2.75rem; flex: none; background: #fffcf4; }
+.notebook-panel #post-hint { margin-bottom: .8rem; color: var(--muted); }
+.notebook-panel .post-history { margin-top: 0; }
+
+@media (max-width: 540px) {
+  .feed-post { padding-inline: .85rem; }
+  .feed-post > p { font-size: .96rem; }
+}

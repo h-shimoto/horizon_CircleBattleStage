@@ -24,7 +24,7 @@ export function PostPage({ draft, sending, error, onDraftChange, onPost }: PostP
     >
       <textarea
         aria-label="投稿本文"
-        aria-describedby="page-hint post-count"
+        aria-describedby="post-hint post-count"
         aria-invalid={tooLong}
         placeholder="例：PythonでDiscordの通知ボットを作りたい！"
         value={draft}

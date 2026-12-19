@@ -8,12 +8,15 @@ import { CandidatesPage } from './pages/CandidatesPage'
 import { MatchesPage } from './pages/MatchesPage'
 import { LiveList } from './pages/LiveList'
 import { MatchCelebration } from './pages/MatchCelebration'
+import { FeedPage } from './pages/FeedPage'
+import { NotebookPanel } from './pages/NotebookPanel'
 import { apiUrl, type Match, type Reply } from './matchingApi'
 import './pages.css'
 import './effects.css'
+import './home.css'
 
 const pages = [
-  { id: 'post', label: '投稿', title: '今、何をやってみたい？', hint: '気になる技術や、作りたいものをつぶやいてみよう。' },
+  { id: 'home', label: 'ホーム', title: 'みんなの投稿', hint: '部員の「やってみたい」を見てみよう。' },
   { id: 'candidates', label: '候補', title: '興味が近い部員', hint: 'お互いの投稿を見比べて、話してみたい人を探そう。' },
   { id: 'matches', label: 'マッチ', title: 'マッチした部員', hint: 'Discordで、最初のひとことを送ってみよう。' },
 ] as const
@@ -104,6 +107,8 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
   const postInFlight = useRef(false)
   const [postError, setPostError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const [panel, setPanel] = useState<'compose' | 'account' | null>(null)
+  const [feedVersion, setFeedVersion] = useState(0)
   const [demoState, setDemoState] = useState(initialDemo)
   const [celebration, setCelebration] = useState<Match | null>(null)
   const lists = demo ? demoLists(demoState, userId) : null
@@ -126,13 +131,15 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
         setPostError(error)
         return
       }
-      setSaved(true)
     } else {
       const newPost = { id: crypto.randomUUID(), text, createdAt: new Date().toISOString() }
       setDemoState(previous => addDemoPost(previous, userId, newPost))
     }
     setDrafts(previous => ({ ...previous, [userId]: '' }))
-    setPage(pages[1])
+    setFeedVersion(previous => previous + 1)
+    setPanel(null)
+    setPage(pages[0])
+    setSaved(true)
   }
 
   function demoReply(to: string, value: Reply) {
@@ -186,21 +193,29 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
           <Doodle page={page.id} />
         </div>
         {saved && <p role="status">投稿を保存しました。</p>}
-        {!demo && page.id !== 'post' && (
+        {!demo && page.id !== 'home' && (
           <LiveList key={page.id} userId={userId} page={page.id} onMatch={setCelebration} />
         )}
-        {page.id === 'post' && (
-          <>
+        {page.id === 'home' && <FeedPage key={feedVersion} users={users} demoPosts={demo ? demoState.posts : undefined} />}
+        {panel === 'compose' && (
+          <NotebookPanel title="投稿を書く" onClose={() => setPanel(null)} locked={sending}>
+            <p id="post-hint">気になる技術や作りたいものを書こう。</p>
             <PostPage draft={drafts[userId] ?? ''} sending={sending} error={postError}
               onDraftChange={text => {
                 setPostError(null)
                 setDrafts(previous => ({ ...previous, [userId]: text }))
               }}
               onPost={post} />
+          </NotebookPanel>
+        )}
+        {panel === 'account' && (
+          <NotebookPanel title={users.find(user => user.id === userId)!.name + 'のアカウント'}
+            onClose={() => setPanel(null)}>
             <PostHistory userId={userId} sending={sending}
               demoPosts={demo ? demoState.posts[userId] : undefined}
-              onDemoDelete={id => setDemoState(previous => deleteDemoPost(previous, userId, id))} />
-          </>
+              onDemoDelete={id => setDemoState(previous => deleteDemoPost(previous, userId, id))}
+              onDeleted={() => setFeedVersion(previous => previous + 1)} />
+          </NotebookPanel>
         )}
         {lists && page.id === 'candidates' && <CandidatesPage candidates={lists.candidates} onReply={demoReply} />}
         {lists && page.id === 'matches' && <MatchesPage matches={lists.matches} />}
@@ -214,6 +229,19 @@ function Workspace({ initialUsers: users, demo }: { initialUsers: Member[], demo
         )}
       </main>
       {demo && <p className="demo-hint">デモ中の投稿・削除・返事は、このタブにだけ反映されます。</p>}
+      <div className="quick-actions">
+        <button type="button" className="quick-action account-action" aria-label="アカウント・自分の投稿"
+          disabled={sending} onClick={() => setPanel('account')}>
+          <Icon name="account" />
+        </button>
+        <button type="button" className="quick-action compose-action" aria-label="新しい投稿"
+          disabled={sending} onClick={() => {
+            setPostError(null)
+            setPanel('compose')
+          }}>
+          <Icon name="plus" />
+        </button>
+      </div>
     </div>
   )
 }
