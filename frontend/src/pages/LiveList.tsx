@@ -29,6 +29,8 @@ export function LiveList({ userId, page, onMatch, onMatchesChanged, onMatchesSee
   const sending = useRef(false)
   const matchCheck = useRef<AbortController | null>(null)
   const seenRequested = useRef(false)
+  const onMatchesSeenRef = useRef(onMatchesSeen)
+  onMatchesSeenRef.current = onMatchesSeen
   const label = page === 'candidates' ? '候補一覧' : 'マッチ一覧'
 
   useLayoutEffect(() => {
@@ -62,11 +64,11 @@ export function LiveList({ userId, page, onMatch, onMatchesChanged, onMatchesSee
     const controller = new AbortController()
     const frame = requestAnimationFrame(() => {
       void markMatchesSeen(userId, ids, controller.signal)
-        .then(() => { if (!controller.signal.aborted) onMatchesSeen() })
+        .then(() => { if (!controller.signal.aborted) onMatchesSeenRef.current() })
         .catch(() => { if (!controller.signal.aborted) seenRequested.current = false })
     })
     return () => { cancelAnimationFrame(frame); controller.abort() }
-  }, [page, list, userId, onMatchesSeen])
+  }, [page, list, userId])
 
   useEffect(() => {
     if (page !== 'candidates' || pending) return
