@@ -1,0 +1,76 @@
+.app-layout { margin-bottom: 7.5rem; }
+
+.quick-actions {
+  position: fixed;
+  right: max(1rem, calc((100vw - 76rem) / 2), env(safe-area-inset-right));
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  gap: .8rem;
+}
+.quick-action, .panel-close {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: var(--stroke);
+  border-radius: 50%;
+  color: var(--ink);
+  box-shadow: 0 5px 15px #38322b16;
+}
+.quick-action:active, .panel-close:active { transform: translateY(2px); box-shadow: var(--shadow); }
+.quick-action:hover:enabled, .panel-close:hover:enabled { filter: brightness(.95); }
+.sent-action, .account-action { width: 3rem; height: 3rem; background: white; color: var(--ink); }
+.sent-action svg, .account-action svg { width: 1.55rem; height: 1.55rem; }
+.compose-action { width: 3.75rem; height: 3.75rem; background: var(--primary); color: white; border: none; }
+.compose-action svg { width: 1.85rem; height: 1.85rem; }
+
+.notebook-panel {
+  width: min(34rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  border: var(--stroke);
+  border-radius: 1.1rem;
+  padding: clamp(1rem, 4vw, 1.65rem);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 20px 60px #27211b24;
+}
+.notebook-panel::backdrop { background: #2228; }
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  margin-bottom: 1rem;
+}
+.panel-heading h2 { font-size: clamp(1.18rem, 4.5vw, 1.5rem); overflow-wrap: anywhere; }
+.panel-close { width: 2.75rem; height: 2.75rem; flex: none; background: var(--soft); }
+.notebook-panel #post-hint { margin-bottom: .8rem; color: var(--muted); }
+.notebook-panel .post-history { margin-top: 0; }
+
+.sent-caption, .sent-list time { color: var(--muted); font-size: .85rem; }
+.sent-list { padding: 0; margin-top: .7rem; list-style: none; }
+.sent-list li {
+  display: flex;
+  align-items: center;
+  gap: .85rem;
+  padding: .85rem 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.sent-list .member-avatar { width: 2.6rem; }
+.sent-list time { display: block; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 760px) {
+  .workspace .app-layout {
+    width: 100%;
+    margin: 0;
+    padding: 0 clamp(.65rem, 3.5vw, 1.25rem) 1.5rem;
+  }
+  .page-content > :not(.page-heading, dialog), .demo-hint { margin-right: 3.7rem; }
+  .quick-actions {
+    right: max(.6rem, env(safe-area-inset-right));
+    gap: .6rem;
+  }
+  .compose-action { width: 3.25rem; height: 3.25rem; }
+}
