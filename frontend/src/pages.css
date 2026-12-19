@@ -202,3 +202,6 @@ li:nth-child(3n+2) .member-avatar { background: var(--mint); }
   .contact-band { flex-wrap: wrap; gap: .4rem; }
   .dialog-actions button { padding-inline: .8rem; font-size: .92rem; }
 }
+
+.match-notification-badge { display: inline-grid; place-items: center; min-width: 1.45rem; height: 1.45rem; padding: 0 .3rem; border-radius: 999px; background: #bf3543; color: white; font-size: .77rem; font-weight: 800; line-height: 1; }
+.match-new-label { display: inline-flex; align-items: center; padding: .22rem .52rem; border-radius: 999px; background: #bf3543; color: white; font-size: .76rem; font-weight: 800; letter-spacing: .04em; }
