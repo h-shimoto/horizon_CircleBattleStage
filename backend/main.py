@@ -1,3 +1,4 @@
+import asyncio
 import math
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -5,6 +6,7 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists   # create() で「もうある」ときに起きるエラー
 from pydantic import BaseModel, Field, field_validator
@@ -320,6 +322,72 @@ def get_candidates(user_id: str):
     # 7. 似ている順に並べる
     result.sort(key=lambda c: c["similarity"], reverse=True)
     return result
+
+
+STREAM_PING_SECONDS = 15      # 変化がないときに、空の合図を送る間隔（切れたことに気づくため）
+STREAM_GATHER_SECONDS = 0.3   # 続けて起きた変化を、1回の知らせにまとめるために待つ時間
+
+
+async def watch_candidates(user_id: str):
+    """候補一覧に関係するデータを Firestore で見張り、変わるたびに画面へ「変わったよ」と送る。
+    中身は送らない。画面は知らせを受けて GET /candidates を呼び直す"""
+    loop = asyncio.get_running_loop()
+    changed = asyncio.Event()     # 「変わった」の旗。立っていたら画面に知らせる
+
+    candidates = db.collection("candidates")
+    likes = db.collection("likes")
+    queries = [
+        # 自分を含むペア（新しい候補、内容の更新、投稿の削除）
+        candidates.where(filter=firestore.FieldFilter("user_ids", "array_contains", user_id)),
+        # 自分が送った返事（別のタブで返事したとき）
+        likes.where(filter=firestore.FieldFilter("from_user_id", "==", user_id)),
+        # 自分に届いた返事（共通タグが空のパスでは、ペアの中身が変わらないため）
+        likes.where(filter=firestore.FieldFilter("to_user_id", "==", user_id)),
+    ]
+
+    def on_change(docs, changes, read_time):
+        # Firestore はこの関数を別のスレッドで呼ぶ。旗は直接さわらず、API のスレッドに立ててもらう
+        try:
+            loop.call_soon_threadsafe(changed.set)
+        except RuntimeError:
+            pass    # API を止めている途中。もう知らせる相手がいない
+
+    watches = []
+    try:
+        # 見張りを始めると、変化がなくても最初に1回ずつ呼ばれる。
+        # その知らせで画面が取り直すので、つなぐ前や切れていた間の変化も逃さない
+        for query in queries:
+            watches.append(query.on_snapshot(on_change))
+
+        yield "retry: 3000\n\n"    # 切れたら3秒後につなぎ直してもらう
+        while True:
+            try:
+                await asyncio.wait_for(changed.wait(), timeout=STREAM_PING_SECONDS)
+            except asyncio.TimeoutError:
+                if not all(watch.is_active for watch in watches):
+                    return                   # 見張りが止まっていたら終わる。画面がつなぎ直す
+                yield ": ping\n\n"          # 「:」で始まる行は、画面では無視される
+                continue
+            await asyncio.sleep(STREAM_GATHER_SECONDS)
+            changed.clear()                  # 送る前に旗を下ろす（送っている間の変化を逃さない）
+            yield "data: changed\n\n"
+    finally:
+        # 画面が閉じたら必ず見張りをやめる。時間がかかっても API が止まらないように、別のスレッドで行う
+        for watch in watches:
+            loop.run_in_executor(None, watch.unsubscribe)
+
+
+@app.get("/candidates/stream")
+def stream_candidates(user_id: str = Query(pattern=r"^[^/]+$")):
+    # つなぐ前に、ユーザーがいるか確かめる
+    if not db.collection("users").document(user_id).get().exists:
+        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+    # SSE（Server-Sent Events）：つないだままにして、サーバーから画面へ知らせを送る形
+    return StreamingResponse(
+        watch_candidates(user_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"},   # 知らせを途中でためこまない
+    )
 
 
 @app.post("/likes", status_code=201, response_model=LikeResponse)
