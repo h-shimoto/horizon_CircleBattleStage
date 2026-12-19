@@ -2,7 +2,7 @@ import asyncio
 import math
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -91,6 +91,17 @@ class Match(BaseModel):           # マッチ一覧に返す1人分
     user_id: str
     name: str
     contact: str                  # 連絡先（マッチが成立した相手にだけ見せる）
+    is_new: bool                  # まだマッチ一覧で見ていない相手なら True（バッジの人数と「NEW」に使う）
+
+
+# 「/」が入っていたら 422 で断る（Firestore のIDに「/」は使えないため）
+UserId = Annotated[str, Field(pattern=r"^[^/]+$")]
+
+
+class MatchesSeenRequest(BaseModel):   # 「マッチ一覧で見た」として受け取る形
+    user_id: UserId                    # 見た人（操作中のユーザー）
+    match_user_ids: list[UserId] = Field(max_length=100)   # 画面に出した相手。画面に出していない相手は入れない
+
 
 def is_valid_vector(vector) -> bool:
     """AIが作った vector が、比べるのに使える形なら True"""
@@ -449,7 +460,8 @@ def get_matches(user_id: str = Query(pattern=r"^[^/]+$")):
 
     result = []
     for doc in my_likes:
-        other = doc.to_dict().get("to_user_id")
+        my_like = doc.to_dict()
+        other = my_like.get("to_user_id")
         if other is None:
             continue                      # 項目が欠けた古いデータは飛ばす
 
@@ -470,9 +482,37 @@ def get_matches(user_id: str = Query(pattern=r"^[^/]+$")):
             "user_id": other,
             "name": other_user["name"],
             "contact": other_user["contact"],
+            # 自分の返事に「見た」の印がなければ、まだ見ていないマッチ
+            "is_new": my_like.get("match_seen") is not True,
             "matched_at": matched_at,   # 並べ替えにだけ使う（画面には返さない）
         })
 
     # 5. マッチが新しい順に並べる
     result.sort(key=lambda m: m["matched_at"], reverse=True)
     return result
+
+
+@app.post("/matches/seen", status_code=204)
+def mark_matches_seen(body: MatchesSeenRequest):
+    """マッチ一覧で見た相手に「見た」の印をつける（バッジを消すため）。
+
+    印は自分の返事（likes の「自分_相手」）につける。相手の返事には触らないので、
+    自分が見ても、相手のバッジは消えない。同じ相手に何回送っても結果は同じ"""
+    # 1. 操作中のユーザーがいるか確かめる
+    if not db.collection("users").document(body.user_id).get().exists:
+        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+
+    for other in set(body.match_user_ids):      # set で同じ相手の重なりをなくす
+        like_ref = db.collection("likes").document(f"{body.user_id}_{other}")
+        my_like = like_ref.get()
+        # 2. 返事がない相手と、もう印がある相手は飛ばす（むだな書き込みをしない）
+        if not my_like.exists or my_like.to_dict().get("match_seen") is True:
+            continue
+        # 3. マッチが成立している相手にだけ印をつける。
+        #    成立する前につけると、あとで成立したときにバッジが出なくなるため
+        if get_matched_at(body.user_id, other) is None:
+            continue
+        # 4. update は、ほかの項目（返事や日時）を残したまま、この項目だけを書く
+        like_ref.update({"match_seen": True})
+
+    return Response(status_code=204)
