@@ -343,15 +343,25 @@ def create_like(body: LikeRequest):
     return {"like_id": like_id}
 
 
-def is_matched(user_a: str, user_b: str) -> bool:
-    """F7：2人がお互いに「話してみたい」（like）を選んでいれば True"""
+# 返事の日時が分からない古いデータは、いちばん古いものとして扱う（一覧では最後に並ぶ）
+OLDEST = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def get_matched_at(user_a: str, user_b: str) -> datetime | None:
+    """F7：2人がお互いに「話してみたい」（like）を選んでいれば、マッチした日時を返す。
+    成立していなければ None を返す"""
+    answered_at = []
     # 「A→B」と「B→A」の2つの向きを、同じ処理で順番に確かめる
     for from_id, to_id in [(user_a, user_b), (user_b, user_a)]:
         like_doc = db.collection("likes").document(f"{from_id}_{to_id}").get()
         # 返事がない、または like 以外（pass や、answer が欠けた古いデータ）なら、その時点で不成立
         if not like_doc.exists or like_doc.to_dict().get("answer") != "like":
-            return False
-    return True   # 2つの向きがどちらも like だったときだけ、ここまで来る
+            return None
+        created_at = like_doc.to_dict().get("created_at")
+        answered_at.append(created_at if isinstance(created_at, datetime) else OLDEST)
+    # 2つの向きがどちらも like だったときだけ、ここまで来る。
+    # あとから返事したほうの日時が、マッチした日時になる
+    return max(answered_at)
 
 
 @app.get("/matches", response_model=list[Match])
@@ -373,7 +383,8 @@ def get_matches(user_id: str = Query(pattern=r"^[^/]+$")):
             continue                      # 項目が欠けた古いデータは飛ばす
 
         # 3. マッチが成立していない相手は除く（F7）
-        if not is_matched(user_id, other):
+        matched_at = get_matched_at(user_id, other)
+        if matched_at is None:
             continue
 
         # 4. 相手の名前と連絡先を users から取ってくる
@@ -388,6 +399,9 @@ def get_matches(user_id: str = Query(pattern=r"^[^/]+$")):
             "user_id": other,
             "name": other_user["name"],
             "contact": other_user["contact"],
+            "matched_at": matched_at,   # 並べ替えにだけ使う（画面には返さない）
         })
 
+    # 5. マッチが新しい順に並べる
+    result.sort(key=lambda m: m["matched_at"], reverse=True)
     return result
