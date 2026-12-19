@@ -12,6 +12,7 @@ export function MatchesPage({ matches }: { matches: Match[] }) {
           <div className="member-heading">
             <span className="member-avatar large" aria-hidden="true">{member.name.slice(0, 1)}</span>
             <h2>{member.name}</h2>
+            {member.is_new && <span className="match-new-label">NEW</span>}
           </div>
           <dl className="contact-band">
             <dt>Discord</dt>
