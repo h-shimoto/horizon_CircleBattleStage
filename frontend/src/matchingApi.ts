@@ -70,7 +70,7 @@ export async function fetchCandidates(userId: string, signal: AbortSignal): Prom
   return parseCandidates(await getList('/candidates', userId, signal))
 }
 
-// 暫定契約: 候補APIと同じ形式。バックエンド確定後にここで調整する。
+// 受信一覧は候補APIと同じ形式・サーバーの表示順を使用する。
 export async function fetchReceivedLikes(userId: string, signal: AbortSignal): Promise<Candidate[]> {
   return parseCandidates(await getList('/likes/received', userId, signal))
 }
