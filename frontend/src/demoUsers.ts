@@ -74,8 +74,8 @@ export function demoLists(state: DemoState, userId: string) {
       id: other.id, name: other.name, grade: other.grade, common_tags: pair.tags,
       post: theirPost.text, postedAt: dateFormat.format(new Date(theirPost.createdAt)), myPost,
     }
-    candidates.push(candidate)
     if (pair.replies[other.id] === 'like') received.push(candidate)
+    else candidates.push(candidate)
   }
   return { candidates, matches, received }
 }
