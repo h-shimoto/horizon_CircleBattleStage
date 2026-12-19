@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError, fetchCandidates, fetchMatches, saveReply } from '../matchingApi'
 import type { Candidate, Match, Reply } from '../matchingApi'
 import { watchVisible } from '../watchVisible'
@@ -23,9 +23,15 @@ export function LiveList({ userId, page, onMatch }: Props) {
   const [error, setError] = useState('')
   const [pending, setPending] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
-  const [waiting, setWaiting] = useState<string[]>([])
   const sending = useRef(false)
+  const matchCheck = useRef<AbortController | null>(null)
   const label = page === 'candidates' ? '候補一覧' : 'マッチ一覧'
+
+  useLayoutEffect(() => {
+    const controller = new AbortController()
+    matchCheck.current = controller
+    return () => controller.abort()
+  }, [page, userId])
 
   useEffect(() => {
     if (list.kind !== 'loading') return
@@ -59,35 +65,30 @@ export function LiveList({ userId, page, onMatch }: Props) {
     })
   }, [list.kind, pending, userId])
 
-  // この画面から「話してみたい」を送った相手だけを対象にする。既存のマッチでは演出しない。
-  useEffect(() => {
-    if (!waiting.length) return
-    return watchVisible(async signal => {
-      try {
-        const matches = await fetchMatches(userId, signal)
-        if (signal.aborted) return
-        const match = matches.find(item => item.id && waiting.includes(item.id))
-        if (match) {
-          setWaiting(ids => ids.filter(id => id !== match.id))
-          onMatch(match)
-        }
-      } catch {
-        // 返事は保存済み。マッチ確認だけを次回再試行する。
-      }
-    }, true)
-  }, [waiting, userId, onMatch])
+  async function checkMatch(to: string, signal: AbortSignal) {
+    try {
+      const matches = await fetchMatches(userId, signal)
+      const match = matches.find(item => item.id === to)
+      if (match && !signal.aborted) onMatch(match)
+    } catch {
+      // 返事は保存済み。成立した相手はマッチ一覧で確認できる。
+    }
+  }
 
   async function reply(to: string, answer: Reply) {
     if (sending.current || list.kind !== 'candidates') return
+    const signal = matchCheck.current?.signal
     sending.current = true
     setPending(to)
     setError('')
     setNotice('')
     try {
       const result = await saveReply(userId, to, answer)
-      if (result === 'saved' && answer === 'like') setWaiting(ids => [...ids, to])
       setList({ kind: 'candidates', items: list.items.filter(item => item.id !== to) })
       setNotice(result === 'answered' ? 'この相手にはすでに返事をしています。' : '返事を保存しました。')
+      if (result === 'saved' && answer === 'like' && signal && !signal.aborted) {
+        void checkMatch(to, signal)
+      }
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 404) {
         setNotice('候補が変更されました。')
