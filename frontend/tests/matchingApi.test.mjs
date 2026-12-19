@@ -14,7 +14,7 @@ test('仮ユーザーがパスすると双方の候補からそのペアだけ�
 
 test('仮ユーザーが「話してみたい」を選ぶと相手は引き続き返事ができる', () => {
   const state = replyInDemo(initialDemo, 'demo-a', 'demo-c', 'like')
-  assert.deepEqual(demoLists(state, 'demo-c').candidates.map(user => user.id), ['demo-a'])
+  assert.deepEqual(demoLists(state, 'demo-c').received.map(user => user.id), ['demo-a'])
   const matched = replyInDemo(state, 'demo-c', 'demo-a', 'like')
   assert.deepEqual(demoLists(matched, 'demo-a').matches.map(item => item.id), ['demo-c'])
   assert.deepEqual(demoLists(matched, 'demo-c').matches.map(item => item.id), ['demo-a'])
