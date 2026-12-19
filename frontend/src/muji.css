@@ -109,3 +109,38 @@ h1 { background: none; font-size: clamp(1.35rem, 2.8vw, 1.9rem); font-weight: 70
   .page-heading p { margin-top: .5rem; }
   .brand { font-size: 1.15rem; }
 }
+
+/* Match notifications use the same restrained burgundy and square label as the MUJI theme. */
+.page-menu .match-notification-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 .28rem;
+  border-radius: 999px;
+  background: var(--accent, #8b0e24);
+  color: #fff;
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.match-new-label {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-inline-start: auto;
+  padding: .16rem .48rem;
+  border: 1px solid #d9b9be;
+  border-radius: 2px;
+  background: #f7f1f1;
+  color: var(--accent, #8b0e24);
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: .05em;
+}
+@media (max-width: 680px) {
+  .page-menu .match-notification-badge { min-width: 1.2rem; height: 1.2rem; }
+}
