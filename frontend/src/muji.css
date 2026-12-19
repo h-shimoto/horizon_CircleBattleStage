@@ -144,3 +144,6 @@ h1 { background: none; font-size: clamp(1.35rem, 2.8vw, 1.9rem); font-weight: 70
 @media (max-width: 680px) {
   .page-menu .match-notification-badge { min-width: 1.2rem; height: 1.2rem; }
 }
+
+.app-layout[data-page="received"] { --accent: #8b0e24; }
+@media (max-width: 600px) { .page-menu button, .page-menu button[aria-current] { padding-inline: .35rem; min-width: 0; font-size: .8rem; gap: .25rem; } }
